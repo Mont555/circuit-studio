@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GadgetDef" format=3]
+
+[ext_resource type="Script" path="res://data/GadgetDef.gd" id="1_gadgetdef"]
+[ext_resource type="Script" path="res://gadgets/effects/resistor_tin.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_gadgetdef")
+id = "resistor_tin"
+display_name = "Grandpa's Resistor Tin"
+rarity = "uncommon"
+price = 6
+description = "Resistors cost $0"
+modes = PackedStringArray("analog")
+params = {
+"part": "resistor"
+}
+effect_script = ExtResource("2_effect")

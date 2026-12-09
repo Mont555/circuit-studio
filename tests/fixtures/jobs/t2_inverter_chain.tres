@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="JobDef" format=3]
+
+[ext_resource type="Script" path="res://data/JobDef.gd" id="1_jobdef"]
+
+[resource]
+script = ExtResource("1_jobdef")
+id = "t2_inverter_chain"
+title = "Inverter chain"
+client_text = "The factory is out of NOT gates. Make Y the opposite of A anyway."
+tier = 2
+is_boss = false
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(12, 1)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A"],
+"outputs": ["Y"],
+"rows": [[0, 1], [1, 0]]
+}
+par_parts = 2
+banned_parts = PackedStringArray("not")
+modifier = ""
+reference_parts = PackedStringArray("nand")

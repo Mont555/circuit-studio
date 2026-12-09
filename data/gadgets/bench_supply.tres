@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GadgetDef" format=3]
+
+[ext_resource type="Script" path="res://data/GadgetDef.gd" id="1_gadgetdef"]
+[ext_resource type="Script" path="res://gadgets/effects/bench_supply.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_gadgetdef")
+id = "bench_supply"
+display_name = "Bench Supply"
+rarity = "common"
+price = 4
+description = "+$3 at the end of every job"
+effect_script = ExtResource("2_effect")
+params = {
+"money": 3
+}

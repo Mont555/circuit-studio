@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GadgetDef" format=3]
+
+[ext_resource type="Script" path="res://data/GadgetDef.gd" id="1_gadgetdef"]
+[ext_resource type="Script" path="res://gadgets/effects/teslas_notebook.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_gadgetdef")
+id = "teslas_notebook"
+display_name = "Tesla's Notebook"
+rarity = "rare"
+price = 9
+description = "Retrigger the Gadget to its left"
+effect_script = ExtResource("2_effect")
+params = {
+"retriggers": 1
+}

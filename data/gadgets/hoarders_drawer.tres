@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GadgetDef" format=3]
+
+[ext_resource type="Script" path="res://data/GadgetDef.gd" id="1_gadgetdef"]
+[ext_resource type="Script" path="res://gadgets/effects/hoarders_drawer.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_gadgetdef")
+id = "hoarders_drawer"
+display_name = "Hoarder's Drawer"
+rarity = "uncommon"
+price = 6
+description = "+1 mult for every 3 parts placed"
+effect_script = ExtResource("2_effect")
+params = {
+"mult_per_step": 1.0,
+"parts_per_step": 3
+}

@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="JobDef" format=3]
+
+[ext_resource type="Script" path="res://data/JobDef.gd" id="1_jobdef"]
+
+[resource]
+script = ExtResource("1_jobdef")
+id = "t1_boss_vault_lock"
+title = "Vault lock"
+client_text = "The bank vault opens when the key A is turned and the alarm B is off. Penny is watching the parts bill."
+tier = 1
+is_boss = true
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 4)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(14, 1)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A", "B"],
+"outputs": ["Y"],
+"rows": [[0, 0, 0], [0, 1, 0], [1, 0, 1], [1, 1, 0]]
+}
+par_parts = 2
+banned_parts = PackedStringArray()
+modifier = "penny_pincher"
+reference_parts = PackedStringArray("not", "and")

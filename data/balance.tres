@@ -1,0 +1,57 @@
+[gd_resource type="Resource" script_class="BalanceDef" format=3]
+
+[ext_resource type="Script" path="res://data/BalanceDef.gd" id="1_balance"]
+
+[resource]
+script = ExtResource("1_balance")
+start_money = 10
+tests_per_job = 3
+jobs_per_tier = 3
+tier_count = 10
+win_tier = 3
+tier_fees = PackedInt32Array(2, 3, 4, 5, 6, 7, 8, 9, 10, 12)
+tier_payouts = PackedInt32Array(6, 8, 10, 12, 14, 16, 18, 20, 22, 30)
+tier_targets = PackedInt32Array(150, 400, 1000, 2500, 6000, 15000, 35000, 80000, 180000, 400000)
+boss_payout_multiplier = 2.0
+tier_base_chips = PackedInt32Array(20, 40, 80, 120, 160, 220, 290, 370, 460, 560)
+tier_base_mult = PackedInt32Array(2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+penny_pincher_max_parts = 3
+gen_inputs_min = PackedInt32Array(2, 2, 2)
+gen_inputs_max = PackedInt32Array(3, 3, 3)
+gen_gates_min = PackedInt32Array(1, 2, 3)
+gen_gates_max = PackedInt32Array(2, 3, 4)
+gen_boss_gates = PackedInt32Array(2, 3, 3)
+gen_two_output_chance = PackedFloat32Array(0, 0.15, 0.35)
+gen_ban_chance = PackedFloat32Array(0, 0.3, 0.3)
+gen_par_slack = 1
+analog_families = PackedStringArray("led,divider", "led,divider,two_leds", "divider,two_leds,ladder,led_divider")
+analog_parts_min = PackedInt32Array(1, 2, 3)
+analog_parts_max = PackedInt32Array(2, 3, 4)
+analog_boss_parts = PackedInt32Array(2, 3, 3)
+analog_supplies = PackedFloat32Array(5, 9, 12)
+analog_led_window_ma = PackedFloat32Array(12, 6, 4)
+analog_led_center_min_ma = 5.0
+analog_led_center_max_ma = 19.0
+analog_volt_tol = PackedFloat32Array(0.3, 0.2, 0.15)
+analog_base_chips = PackedInt32Array(20, 50, 100)
+analog_base_mult = PackedInt32Array(2, 3, 5)
+bonus_under_budget = 2
+bonus_way_under_budget = 4
+bonus_precise = 3
+precise_threshold = 0.98
+bonus_first_try = 2
+bonus_tidy = 1
+tidy_min_parts = 3
+overscore_step = 0.25
+overscore_max = 5
+unused_test_bonus = 1
+interest_per = 5
+interest_max = 5
+board_reroll_cost = 1
+shop_reroll_base = 2
+shop_reroll_step = 1
+board_size = 3
+shop_gadget_offers = 2
+shop_consumable_offers = 2
+gadget_slots = 5
+consumable_slots = 2

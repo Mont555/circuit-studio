@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="PartDef" format=3]
+
+[ext_resource type="Script" path="res://data/PartDef.gd" id="1_partdef"]
+
+[resource]
+script = ExtResource("1_partdef")
+id = "nor"
+display_name = "NOR gate"
+category = "logic"
+sim_type = "nor"
+pin_offsets = Array[Vector2i]([Vector2i(0, 0), Vector2i(0, 2), Vector2i(4, 1)])
+pin_names = PackedStringArray("A", "B", "Y")
+chips = 8
+price = 2

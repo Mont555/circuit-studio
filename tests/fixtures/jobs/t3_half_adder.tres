@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="JobDef" format=3]
+
+[ext_resource type="Script" path="res://data/JobDef.gd" id="1_jobdef"]
+
+[resource]
+script = ExtResource("1_jobdef")
+id = "t3_half_adder"
+title = "Half adder"
+client_text = "The arcade's score counter needs a half adder: a Sum and a Carry for two bits A and B."
+tier = 3
+is_boss = false
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 10)
+}, {
+"label": "S",
+"part": "output",
+"pos": Vector2i(20, 1)
+}, {
+"label": "C",
+"part": "output",
+"pos": Vector2i(20, 9)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A", "B"],
+"outputs": ["S", "C"],
+"rows": [[0, 0, 0, 0], [0, 1, 1, 0], [1, 0, 1, 0], [1, 1, 0, 1]]
+}
+par_parts = 2
+banned_parts = PackedStringArray()
+modifier = ""
+reference_parts = PackedStringArray("xor", "and")

@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="ConsumableDef" format=3]
+
+[ext_resource type="Script" path="res://data/ConsumableDef.gd" id="1_consumable"]
+
+[resource]
+script = ExtResource("1_consumable")
+id = "rewire"
+display_name = "Rewire"
+price = 2
+description = "Your next test doesn't use up a try."
+effect = "rewire"

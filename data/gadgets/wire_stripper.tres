@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GadgetDef" format=3]
+
+[ext_resource type="Script" path="res://data/GadgetDef.gd" id="1_gadgetdef"]
+[ext_resource type="Script" path="res://gadgets/effects/wire_stripper.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_gadgetdef")
+id = "wire_stripper"
+display_name = "Wire Stripper"
+rarity = "common"
+price = 5
+description = "+10 chips per wire corner"
+effect_script = ExtResource("2_effect")
+params = {
+"chips_per_corner": 10.0
+}

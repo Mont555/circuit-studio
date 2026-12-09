@@ -1,0 +1,24 @@
+class_name SpecResult
+extends RefCounted
+## Outcome of checking a circuit against a job's spec.
+
+var passed: bool = false
+## 0..1, how close to the exact target. Feeds the Precise bonus.
+var accuracy: float = 0.0
+## Short human-readable reason, shown by Professor Ohm.
+var message: String = ""
+## Truth tables: one entry per row:
+## {"inputs": Dictionary, "expected": Array[int], "actual": Array[int], "ok": bool, "settled": bool, "short": bool}
+var rows: Array[Dictionary] = []
+var short_nets: Array[int] = []
+## Analog specs: one entry per check, in spec order:
+## {"kind": "voltage"|"led", "label": String, "value": float, "ok": bool,
+##  "target": float, "tol": float} (voltage) or {"min": float, "max": float} (led, amps).
+var checks: Array[Dictionary] = []
+## Analog specs: the solve (node voltages, part currents) for the Probe and effects.
+var analog: AnalogSolver.Result
+## Analog: part ids of LEDs / diodes that burnt out.
+var burnt: Array[int] = []
+## Analog: the battery is shorted.
+var short: bool = false
+var oscillating: bool = false

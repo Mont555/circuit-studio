@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="JobDef" format=3]
+
+[ext_resource type="Script" path="res://data/JobDef.gd" id="1_jobdef"]
+
+[resource]
+script = ExtResource("1_jobdef")
+id = "t3_majority_vote"
+title = "Majority vote"
+client_text = "Three judges vote. The light shows what at least two of them said."
+tier = 3
+is_boss = false
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 6)
+}, {
+"label": "C",
+"part": "input",
+"pos": Vector2i(0, 12)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(23, 4)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A", "B", "C"],
+"outputs": ["Y"],
+"rows": [[0, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 1, 1, 1], [1, 0, 0, 0], [1, 0, 1, 1], [1, 1, 0, 1], [1, 1, 1, 1]]
+}
+par_parts = 4
+banned_parts = PackedStringArray()
+modifier = ""
+reference_parts = PackedStringArray("and", "or", "and", "or")

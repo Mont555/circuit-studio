@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GadgetDef" format=3]
+
+[ext_resource type="Script" path="res://data/GadgetDef.gd" id="1_gadgetdef"]
+[ext_resource type="Script" path="res://gadgets/effects/logic_probe.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_gadgetdef")
+id = "logic_probe"
+display_name = "Logic Probe"
+rarity = "common"
+price = 5
+description = "+3 mult if the circuit uses only logic gates"
+effect_script = ExtResource("2_effect")
+modes = PackedStringArray("logic")
+params = {
+"mult": 3.0
+}

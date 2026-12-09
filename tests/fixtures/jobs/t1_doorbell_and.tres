@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="JobDef" format=3]
+
+[ext_resource type="Script" path="res://data/JobDef.gd" id="1_jobdef"]
+
+[resource]
+script = ExtResource("1_jobdef")
+id = "t1_doorbell_and"
+title = "Doorbell AND"
+client_text = "Mrs. Patel's doorbell needs to ring only when BOTH buttons are pressed."
+tier = 1
+is_boss = false
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 4)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(12, 1)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A", "B"],
+"outputs": ["Y"],
+"rows": [[0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 1]]
+}
+par_parts = 2
+banned_parts = PackedStringArray()
+modifier = ""
+reference_parts = PackedStringArray("and")

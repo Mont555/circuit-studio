@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="JobDef" format=3]
+
+[ext_resource type="Script" path="res://data/JobDef.gd" id="1_jobdef"]
+
+[resource]
+script = ExtResource("1_jobdef")
+id = "t2_xor_from_basics"
+title = "XOR from basics"
+client_text = "The toggle switch needs XOR, but the supplier is out of XOR gates."
+tier = 2
+is_boss = false
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 8)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(20, 4)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A", "B"],
+"outputs": ["Y"],
+"rows": [[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]
+}
+par_parts = 4
+banned_parts = PackedStringArray("xor")
+modifier = ""
+reference_parts = PackedStringArray("or", "nand", "and")

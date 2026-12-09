@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="JobFlavorDef" format=3]
+
+[ext_resource type="Script" path="res://data/JobFlavorDef.gd" id="1_flavor"]
+
+[resource]
+script = ExtResource("1_flavor")
+clients = PackedStringArray("Mrs. Patel", "The corner bakery", "Professor Ohm", "The arcade", "Grandpa Joe", "The lighthouse keeper", "The school science club", "The pizza place", "Dr. Volta", "The toy shop", "The fire station", "The radio station", "The aquarium", "The bowling alley", "The night watchman", "The flower shop")
+devices = PackedStringArray("doorbell", "night light", "greenhouse fan", "prize lamp", "vending machine", "garage door", "toy robot", "fish tank heater", "traffic light", "foghorn", "elevator chime", "pinball bumper", "telescope motor", "jukebox", "railway signal", "alarm bell", "pizza oven timer", "sprinkler", "neon sign", "ceiling fan")
+templates = PackedStringArray("{client} needs the {device} to follow this truth table.", "{client}'s {device} is acting up. Rewire it to match the spec.", "Build the logic for {client}'s new {device}.", "{client} wants a {device} controller. The spec says it all.", "The {device} at {client} keeps misfiring. Make it match the table.")
+analog_templates = PackedStringArray("{client} needs the {device} powered just right. Check the meter readings.", "{client}'s {device} runs off a battery. Get the readings into spec.", "Wire up the {device} for {client}. Mind the current!", "{client} wants the {device} running without burning anything out.", "The {device} at {client} keeps acting up. Match the readings in the spec.")
+boss_line = "Penny is watching the parts bill."

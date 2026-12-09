@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GadgetDef" format=3]
+
+[ext_resource type="Script" path="res://data/GadgetDef.gd" id="1_gadgetdef"]
+[ext_resource type="Script" path="res://gadgets/effects/color_code_chart.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_gadgetdef")
+id = "color_code_chart"
+display_name = "Colour Code Chart"
+rarity = "common"
+price = 5
+description = "+2 mult per different resistor value used"
+modes = PackedStringArray("analog")
+params = {
+"mult_per_value": 2.0
+}
+effect_script = ExtResource("2_effect")
