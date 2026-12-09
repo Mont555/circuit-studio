@@ -22,6 +22,9 @@ var selected_part_ids: Array[int] = []
 var selected_wire_ids: Array[int] = []
 var tests_used: int = 0
 var last_result: ScoreContext
+## Optional gate for placing a part: (PartDef) -> bool. JobSession uses it to
+## limit placed parts to the part cards in hand. Unset = anything goes.
+var can_place: Callable = Callable()
 
 
 func _init(p_job: JobDef = null) -> void:
@@ -46,7 +49,7 @@ func load_job(p_job: JobDef) -> void:
 # --- Edits (each is one undo step) ------------------------------------------
 
 func place_part(def: PartDef, pos: Vector2i, rotation: int = 0, mirrored: bool = false) -> PlacedPart:
-	if def == null:
+	if def == null or (can_place.is_valid() and not bool(can_place.call(def))):
 		return null
 	var before := schematic.to_dict()
 	var part := schematic.add_part(def, pos, rotation, mirrored)
@@ -96,7 +99,8 @@ func delete_selection() -> bool:
 	return _commit("Delete selection", before)
 
 
-## Moves the selected parts and wires by delta. Fixed parts stay put. Wire ends
+## Moves the selected parts and wires by delta (pre-placed fixed parts too: the
+## player may lay them out; they still cannot be deleted). Wire ends
 ## sitting on a moved pin follow it and re-route as an L.
 func move_selection(delta: Vector2i) -> bool:
 	if delta == Vector2i.ZERO:
@@ -105,7 +109,7 @@ func move_selection(delta: Vector2i) -> bool:
 	var pin_moves: Dictionary = {}
 	for id: int in selected_part_ids:
 		var part := schematic.get_part(id)
-		if part == null or part.fixed:
+		if part == null:
 			continue
 		for p: Vector2i in part.get_pin_positions():
 			pin_moves[p] = p + delta
@@ -210,14 +214,24 @@ func has_selection() -> bool:
 # --- Validity and TEST --------------------------------------------------------
 
 ## Loose pins split by whether their part is fixed: {"fixed": [...], "placed": [...]},
-## each entry {"part_id": int, "pin": int}.
+## each entry {"part_id": int, "pin": int}. Ground / rail symbols all share their
+## label's net, so for them "loose" means nothing touches the pin itself: no wire
+## and no other part's pin.
 func loose_pins() -> Dictionary:
 	var fixed_pins: Array[Dictionary] = []
 	var placed_pins: Array[Dictionary] = []
+	var found: Array[Dictionary] = []
 	for lp: Dictionary in netlist.get_loose_pins():
 		var part := schematic.get_part(int(lp["part_id"]))
-		if part == null or part.def.is_label():
-			continue
+		if part != null and not part.def.is_label():
+			found.append(lp)
+	for part: PlacedPart in schematic.parts:
+		if part.def.is_label():
+			for i in part.def.pin_count():
+				if not _pin_touched(part, part.get_pin_position(i)):
+					found.append({"part_id": part.id, "pin": i})
+	for lp: Dictionary in found:
+		var part := schematic.get_part(int(lp["part_id"]))
 		if part.fixed:
 			fixed_pins.append(lp)
 		else:
@@ -244,7 +258,7 @@ func run_test(gadgets: Array = [], balance: BalanceDef = null, part_bonus: Dicti
 # --- Internals ------------------------------------------------------------------
 
 func _transform_part(part: PlacedPart, quarter_turns: int, mirror: bool, action: String) -> bool:
-	if part == null or part.fixed:
+	if part == null:
 		return false
 	var before := schematic.to_dict()
 	_apply_transform(part, quarter_turns, mirror)
@@ -255,7 +269,7 @@ func _transform_selection(quarter_turns: int, mirror: bool, action: String) -> b
 	var before := schematic.to_dict()
 	for id: int in selected_part_ids:
 		var part := schematic.get_part(id)
-		if part != null and not part.fixed:
+		if part != null:
 			_apply_transform(part, quarter_turns, mirror)
 	return _commit(action, before)
 
@@ -340,3 +354,14 @@ func _refresh() -> void:
 	selected_wire_ids.assign(selected_wire_ids.filter(func(id: int) -> bool: return schematic.get_wire(id) != null))
 	netlist = Netlist.build(schematic)
 	changed.emit()
+
+
+## True if a wire or another part's pin is at `p` (a pin of `part`).
+func _pin_touched(part: PlacedPart, p: Vector2i) -> bool:
+	for w: Wire in schematic.wires:
+		if w.has_point_on(p):
+			return true
+	for other: PlacedPart in schematic.parts:
+		if other != part and other.get_pin_positions().has(p):
+			return true
+	return false

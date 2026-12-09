@@ -84,6 +84,21 @@ static func pop_in(c: Control, delay: float = 0.0) -> void:
 	tw.tween_property(c, "scale", Vector2.ONE, 0.4).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## Panel opening show (shop, job board): the backdrop fades in through `set_dim`
+## (0..1), the metal sign pops and glints, then every item spawns in at once with
+## one pop sound.
+static func open_show(panel: Control, header: Control, items: Array[Control], set_dim: Callable) -> void:
+	set_dim.call(0.0)
+	panel.create_tween().tween_method(set_dim, 0.0, 1.0, 0.22)
+	pop_in(header, 0.0)
+	glint_soon(header, 0.3)
+	for c: Control in items:
+		pop_in(c, 0.12)
+	panel.get_tree().create_timer(0.12).timeout.connect(func() -> void:
+		if panel.visible:
+			CgiSfx.play(panel, "pop"))
+
+
 ## Sets the metal of a label already set up by metal_text().
 static func set_metal(l: Control, metal: Metal) -> void:
 	(l.material as ShaderMaterial).set_shader_parameter("style", int(metal))

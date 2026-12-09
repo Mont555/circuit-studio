@@ -13,7 +13,8 @@ func before_all() -> void:
 	balance = load("res://data/balance.tres") as BalanceDef
 
 
-## Plenty of money so fees and part prices never block, and interest is capped equally.
+## Plenty of money so fees never block, and interest is capped equally. No deck:
+## parts are unlimited here.
 func _run_job(job: JobDef, pad_part: String = "", pad: int = 0) -> JobSession:
 	var s := JobSession.new(balance, 100)
 	assert_true(s.start(job))
@@ -54,7 +55,6 @@ func test_reference_builds_obey_job_rules() -> void:
 			var def := PartLibrary.get_def(p[0])
 			ids.append(def.id)
 			assert_true(job.allows_part(def), "%s may use %s" % [job.id, def.id])
-			assert_lte(def.unlock_tier, job.tier, "%s: %s is unlocked by tier %d" % [job.id, def.id, job.tier])
 		var listed: Array[String] = []
 		listed.assign(Array(job.reference_parts))
 		ids.sort()
@@ -83,7 +83,7 @@ func test_padding_never_beats_the_lean_build_on_money() -> void:
 		var lean_score := lean.editor.last_result.score
 		for part_id: String in PAD_PARTS:
 			var def := PartLibrary.get_def(part_id)
-			if not job.allows_part(def) or def.unlock_tier > job.tier:
+			if not job.allows_part(def):
 				continue
 			for k in range(1, 5):
 				var padded := _run_job(job, part_id, k)

@@ -44,20 +44,21 @@ func test_gdd_example_lean_scores_200() -> void:
 	assert_eq(ctx.score, 200)
 
 
-# The GDD's 160 assumes the padded layout's wires cross; a tidy padded layout earns +1.
-func test_gdd_example_padded_scores_160() -> void:
+# The GDD padded layout (4 parts, par 2) scored 160; parts over par now score no
+# chips (user decision), so: (20 + 10) x (2 + 2 first try) = 120; tidy +1 -> 150.
+func test_gdd_example_padded_scores_less() -> void:
 	var ctx := Scorer.tally(_ctx(_job(), 4, 0.9, 1, 1), [], balance)
-	assert_eq(ctx.score, 160)
+	assert_eq(ctx.score, 120)
 	var tidy := Scorer.tally(_ctx(_job(), 4, 0.9, 1, 0), [], balance)
-	assert_eq(tidy.score, 200)
+	assert_eq(tidy.score, 150)
 
 
 func test_tidy_needs_min_parts() -> void:
 	# par 2, second test, accuracy 0.5, no crossings
 	var two := Scorer.tally(_ctx(_job(), 2, 0.5, 2, 0), [], balance)
-	assert_eq(two.score, 30 * 4, "2 parts: under budget, no tidy")
+	assert_eq(two.score, 30 * 6, "2 parts: under budget (+4), no tidy")
 	var three := Scorer.tally(_ctx(_job(), 3, 0.5, 2, 0), [], balance)
-	assert_eq(three.score, 35 * 3, "3 parts: tidy")
+	assert_eq(three.score, 30 * 3, "3 parts: over par (no chips for the 3rd), tidy")
 
 
 func test_all_bonuses() -> void:
@@ -70,9 +71,9 @@ func test_all_bonuses() -> void:
 
 
 func test_under_budget_not_way_under() -> void:
-	# par 4, 3 parts: under budget (+2) but not way under. (20+15) x (2+2) = 140
+	# par 4, 3 parts: under budget (+4) but not way under. (20+15) x (2+4) = 210
 	var ctx := Scorer.tally(_ctx(_job(20, 2, 4), 3, 0.5, 2, 1), [], balance)
-	assert_eq(ctx.score, 140)
+	assert_eq(ctx.score, 210)
 
 
 func test_failed_test_scores_zero() -> void:
@@ -94,19 +95,19 @@ func test_tally_events_are_logged_in_order() -> void:
 
 
 func test_gadget_order_matters() -> void:
-	# 3 resistors, par 2, second test, no tidy: chips 35, mult 2.
-	# Hoarder then Minimalist: (2 + 1) x 3 = 9 -> 315
-	# Minimalist then Hoarder: 2 x 3 + 1 = 7 -> 245
+	# 3 resistors, par 2 (the 3rd scores no chips), second test, no tidy: chips 30, mult 2.
+	# Hoarder then Minimalist: (2 + 1) x 3 = 9 -> 270
+	# Minimalist then Hoarder: 2 x 3 + 1 = 7 -> 210
 	var a := Scorer.tally(_ctx(_job(), 3, 0.9, 2, 1), [_gadget("hoarders_drawer"), _gadget("minimalist")], balance)
 	var b := Scorer.tally(_ctx(_job(), 3, 0.9, 2, 1), [_gadget("minimalist"), _gadget("hoarders_drawer")], balance)
-	assert_eq(a.score, 315)
-	assert_eq(b.score, 245)
+	assert_eq(a.score, 270)
+	assert_eq(b.score, 210)
 
 
 func test_minimalist_needs_few_parts() -> void:
 	var ctx := Scorer.tally(_ctx(_job(), 5, 0.9, 2, 1), [_gadget("minimalist")], balance)
 	assert_eq(ctx.xmult, 1.0)
-	assert_eq(ctx.score, 45 * 2)
+	assert_eq(ctx.score, 30 * 2, "5 parts, par 2: only 2 score chips")
 
 
 func test_teslas_notebook_retriggers_left_neighbour() -> void:
@@ -121,14 +122,14 @@ func test_teslas_notebook_retriggers_left_neighbour() -> void:
 
 func test_score_end_to_end_from_schematic() -> void:
 	# Half adder: XOR (+12) + AND (+5) = 2 placed parts, 1 crossing.
-	# (20 + 17) x (2 + 2 under budget + 3 precise + 2 first try) = 37 x 9 = 333
+	# (20 + 17) x (2 + 4 under budget + 3 precise + 2 first try) = 37 x 11 = 407
 	var sch := F.half_adder()
 	var nl := Netlist.build(sch)
 	var res := SpecChecker.check("truth_table", F.HALF_ADDER_SPEC, nl)
 	var ctx := Scorer.score(_job(), sch, nl, res, 1, [], balance)
 	assert_eq(ctx.part_count, 2, "fixed terminals don't count")
 	assert_eq(ctx.crossings, 1)
-	assert_eq(ctx.score, 333)
+	assert_eq(ctx.score, 407)
 
 
 func test_labels_are_free_and_uncounted() -> void:

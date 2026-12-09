@@ -6,6 +6,8 @@ extends Control
 
 signal accept_pressed(index: int)
 signal reroll_pressed
+## BUY PARTS: open the parts shop from the board.
+signal parts_pressed
 
 const CARD_SIZE := Vector2(130, 224)
 const MODIFIER_TEXT := {
@@ -16,6 +18,9 @@ var _header: Label
 var _sub: Label
 var _cards: HBoxContainer
 var _reroll: Button
+var _parts: Button
+## Backdrop strength, 0..1 (faded in on open).
+var _dim: float = 1.0
 var _col: VBoxContainer
 
 
@@ -28,6 +33,9 @@ func _ready() -> void:
 	add_child(_col)
 	_header = CgiFx.metal_label(_col, "JOB BOARD", CgiFonts.display(900), 18, CgiFx.Metal.GOLD, Color("1a0c04"), 3)
 	_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Hug the text: the glint sweeps the label's width, so a full-width label
+	# would spend the shine on empty space (the logo is text-wide too).
+	_header.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_sub = Label.new()
 	_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sub.add_theme_font_size_override("font_size", 9)
@@ -36,26 +44,41 @@ func _ready() -> void:
 	_cards.alignment = BoxContainer.ALIGNMENT_CENTER
 	_cards.add_theme_constant_override("separation", 8)
 	_col.add_child(_cards)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 10)
+	_col.add_child(buttons)
 	_reroll = Button.new()
 	_reroll.focus_mode = Control.FOCUS_NONE
 	_reroll.custom_minimum_size = Vector2(130, 22)
-	_reroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_reroll.add_theme_font_size_override("font_size", 9)
 	_reroll.pressed.connect(func() -> void: reroll_pressed.emit())
-	_col.add_child(_reroll)
+	buttons.add_child(_reroll)
 	CgiFx.juice_button(_reroll)
+	# Short of parts for a job? Buy them here before accepting.
+	_parts = Button.new()
+	_parts.text = "BUY PARTS"
+	_parts.focus_mode = Control.FOCUS_NONE
+	_parts.custom_minimum_size = Vector2(130, 22)
+	_parts.add_theme_font_size_override("font_size", 9)
+	_parts.tooltip_text = "Short of parts for a job (NEEDS)? Buy them here: they go straight into your hand."
+	CgiTheme.apply_candy(_parts, Color("7ad0ff"), Color("1a4c9a"))
+	_parts.pressed.connect(func() -> void: parts_pressed.emit())
+	buttons.add_child(_parts)
+	CgiFx.juice_button(_parts)
 	resized.connect(_layout)
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.06, 0.55))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.06, 0.55 * _dim))
 
 
 func open(run: RunState, animate: bool = true) -> void:
 	var boss := run.is_boss_slot()
 	_header.text = "BOSS JOB" if boss else "JOB BOARD"
 	CgiFx.set_metal(_header, CgiFx.Metal.RUBY if boss else CgiFx.Metal.GOLD)
-	_sub.text = "Tier %d  ·  Job %d of %d  ·  pick a job" % [run.tier, run.job_number(), run.balance.jobs_per_tier]
+	_sub.text = "Tier %d  ·  Job %d of %d  ·  pick a job  ·  %d parts in hand" % [
+		run.tier, run.job_number(), run.balance.jobs_per_tier, run.deck.hand.size()]
 	for c: Node in _cards.get_children():
 		_cards.remove_child(c)
 		c.queue_free()
@@ -68,11 +91,12 @@ func open(run: RunState, animate: bool = true) -> void:
 	queue_redraw()
 	_layout()
 	if animate:
-		var k := 0
+		var items: Array[Control] = [_sub, _reroll, _parts]
 		for c: Node in _cards.get_children():
-			CgiFx.pop_in(c as Control, 0.09 * k)
-			k += 1
-		CgiFx.glint_soon(_header, 0.4)
+			items.append(c as Control)
+		CgiFx.open_show(self, _header, items, func(v: float) -> void:
+			_dim = v
+			queue_redraw())
 
 
 func close() -> void:
@@ -93,6 +117,10 @@ func _card(run: RunState, index: int) -> Control:
 	var title := CgiFx.metal_label(col, job.title, CgiFonts.ui(800), 10, CgiFx.Metal.RUBY if job.is_boss else CgiFx.Metal.CHROME, Color("0a0c22"), 2, false)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.custom_minimum_size = Vector2(CARD_SIZE.x - 14, 0)
+	var pips := DifficultyPips.new()
+	pips.level = job.get_difficulty(bal)
+	pips.tooltip_text = "Difficulty: how much circuit the job needs"
+	col.add_child(pips)
 
 	var client := Label.new()
 	client.text = job.client_text
@@ -113,20 +141,27 @@ func _card(run: RunState, index: int) -> Control:
 	facts.add_theme_font_size_override("bold_font_size", 8)
 	var gold := "[color=#ffd84a]%s[/color]"
 	var lines: Array[String] = []
-	if job.spec_type == "analog":
+	if job.spec_type == "analog" or job.spec_type == "waveform":
 		lines.append("BATTERY  %s" % Units.supply(float(job.spec["supply"])))
 		for c: Dictionary in job.spec["checks"]:
-			lines.append(check_text(c))
+			lines.append(check_text(c, job.spec))
 	else:
 		lines.append("SPEC  %s" % _spec_summary(job))
 	lines.append(("FEE  " + gold + "    PAY  " + gold) % ["$%d" % job.get_fee(bal), "$%d" % job.get_payout(bal)])
 	lines.append(("TARGET  " + gold) % str(job.get_target_score(bal)))
+	# Parts the hand is short of for the known minimal build (other builds may exist).
+	var missing := run.missing_parts(job)
+	if not missing.is_empty():
+		var need: Array[String] = []
+		for id: String in missing:
+			need.append("%d %s" % [missing[id], PartLibrary.get_def(id).get_short_name()])
+		lines.append("[color=#ffb040]NEEDS %s[/color]" % ", ".join(need))
 	if not job.banned_parts.is_empty():
-		lines.append("[color=#ffb040]No %s[/color]" % ", ".join(Array(job.banned_parts).map(func(s: String) -> String: return s.to_upper())))
+		lines.append("[color=#ffb040]No %s[/color]" % ", ".join(Array(job.banned_parts).map(func(s: String) -> String: return PartLibrary.get_def(s).get_short_name())))
 	if job.modifier != "":
 		var mod: String = MODIFIER_TEXT.get(job.modifier, job.modifier.to_upper())
 		if job.modifier == "penny_pincher":
-			mod = mod % bal.penny_pincher_max_parts
+			mod = mod % job.get_part_limit(bal)
 		lines.append("[color=#ff5a5a][b]%s[/b][/color]" % mod)
 	facts.text = "\n".join(lines)
 	col.add_child(facts)
@@ -146,11 +181,64 @@ func _card(run: RunState, index: int) -> Control:
 	return card
 
 
-## One analog check as text: "OUT  4.50 V ±0.20" or "LED  8.0-14.0 mA".
-static func check_text(c: Dictionary) -> String:
+## One analog check as text: "OUT  4.50 V ±0.20", "LED  8.0-14.0 mA", with the
+## signal level it applies to: "LED  OFF  (SIG at 0 V)".
+static func check_text(c: Dictionary, spec: Dictionary = {}) -> String:
+	var text := "%s  %s" % [check_name(c), _nobreak(want_text(c))]
+	var levels: Array = (spec.get("signal", {}) as Dictionary).get("levels", [])
+	if c.has("level") and int(c["level"]) < levels.size():
+		text += "  [color=#c890ff]%s[/color]" % _nobreak("@ SIG %s V" % Units.num(float(levels[int(c["level"])])))
+	return text
+
+
+## What a check measures: the probe, LED or load label.
+static func check_name(c: Dictionary) -> String:
+	match str(c["kind"]):
+		"voltage":
+			return str(c["probe"])
+		"power":
+			return str(c["load"])
+		"delay":
+			return str(c["led"]) if c.has("led") else str(c["probe"])
+		"order":
+			return "ORDER"
+	return str(c["led"])
+
+
+## Power checks of 1 W and up are written in watts (shorter than "1085 mW").
+static func power_in_watts(c: Dictionary) -> bool:
+	return c["kind"] == "power" and (float(c["min"]) + float(c["max"])) / 2.0 >= 1.0
+
+
+## The wanted value as centre ± spread with its unit: "3.3 ±0.15 V", "10 ±3 mA",
+## "271 ±41 mW", "1.08 ±0.16 W", or "OFF" for an LED that must stay dark.
+## Timing: "1.2 ±0.2 Hz" (+ "70 ±7% ON"), "ON AT 1.5 ±0.2 s", "5 V AT 1.5 ±0.2 s".
+static func want_text(c: Dictionary) -> String:
+	if c["kind"] == "order":
+		return "-".join(range(1, (c["leds"] as Array).size() + 1).map(func(k: int) -> String: return str(k)))
+	if c["kind"] == "blink":
+		var f := _spread(float(c["f_min"]), float(c["f_max"]), " Hz", 2)
+		if c.has("duty_min"):
+			f += "\n%s ON" % _spread(float(c["duty_min"]) * 100.0, float(c["duty_max"]) * 100.0, "%", 0)
+		return f
+	if c["kind"] == "delay":
+		var what := "ON" if c.has("led") else "%s V" % Units.num(float(c["volts"]))
+		return "%s AT %s" % [what, _spread(float(c["t_min"]), float(c["t_max"]), " s", 2)]
 	if c["kind"] == "voltage":
-		return "%s  %s ±%.2f" % [c["probe"], Units.volts(float(c["target"])), float(c["tol"])]
-	return "%s  %s" % [c["led"], Units.ma_range(float(c["min"]), float(c["max"]))]
+		return "%s ±%s V" % [Units.num(float(c["target"])), Units.num(float(c["tol"]))]
+	if c.get("off", false):
+		return "OFF"
+	var mid := (float(c["min"]) + float(c["max"])) / 2.0
+	var spread := float(c["max"]) - mid
+	if c["kind"] == "power":
+		if power_in_watts(c):
+			return "%s ±%s W" % [Units.num(mid, 2), Units.num(spread, 2)]
+		return "%s ±%s mW" % [Units.num(mid * 1000.0, 0), Units.num(spread * 1000.0, 0)]
+	return "%s ±%s mA" % [Units.num(mid * 1000.0, 1), Units.num(spread * 1000.0, 1)]
+
+
+static func _nobreak(s: String) -> String:
+	return s.replace(" ", String.chr(0xA0))
 
 
 ## "A B > Y" from the truth table's terminals.
@@ -169,3 +257,9 @@ func _layout() -> void:
 	var h := _col.get_combined_minimum_size().y
 	_col.position = Vector2(0, ((size.y - h) / 2.0)).round()
 	_col.size = Vector2(size.x, h)
+
+
+## "1.2 ±0.2 Hz" from a window.
+static func _spread(lo: float, hi: float, unit: String, digits: int) -> String:
+	var mid := (lo + hi) / 2.0
+	return "%s ±%s%s" % [Units.num(mid, digits), Units.num(hi - mid, digits), unit]

@@ -10,7 +10,10 @@ extends RefCounted
 static func payout_breakdown(job: JobDef, balance: BalanceDef, score: int, tests_left: int, money: int,
 		gadgets: Array = []) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = []
-	lines.append(_line("payout", "Job payout", job.get_payout(balance)))
+	var bonus := job.get_difficulty_bonus(balance)
+	lines.append(_line("payout", "Job payout", job.get_payout(balance) - bonus))
+	if bonus > 0:
+		lines.append(_line("difficulty", "Difficulty: %s" % JobDef.difficulty_name(job.get_difficulty(balance)), bonus))
 	var over := overscore_bonus(score, job.get_target_score(balance), balance)
 	if over > 0:
 		lines.append(_line("overscore", "Overscore", over))

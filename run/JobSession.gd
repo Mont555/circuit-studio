@@ -1,13 +1,12 @@
 class_name JobSession
 extends RefCounted
 ## One job from accept to result (GDD "One job, step by step"): pay the fee,
-## design (parts cost money while on the canvas), up to `tests_per_job` TESTs,
-## then COMPLETE (payout) or FAILED. Headless; the Workbench draws it.
+## design, up to `tests_per_job` TESTs, then COMPLETE (payout) or FAILED.
+## Headless; the Workbench draws it.
 ##
-## Part money: a placed part's price is pending until a TEST, when it is charged
-## and the part counts as paid. Removing a part before that refunds it for free
-## (it simply stops being pending).
-# TODO(design): parts removed after a test are not refunded (the Recycler Gadget will).
+## Parts deck (user decision, replaces paying for parts): placed parts are free but
+## limited to the part cards in the run's hand (`deck`); RunState replaces the used
+## cards after the job. No deck (tests, balance checks) = unlimited parts.
 
 enum State { IDLE, DESIGN, COMPLETE, FAILED }
 
@@ -19,6 +18,10 @@ var state: State = State.IDLE
 var best_score: int = 0
 ## The run's Gadget rack, left to right (RunState keeps it in step).
 var gadgets: Array = []
+## The run's parts deck; null = unlimited parts.
+var deck: PartDeck
+## Discards left this job (swap a card in hand for a fresh draw).
+var discards_left: int = 0
 ## Tests that used up a try (Rewire makes a test free).
 var tests_spent: int = 0
 ## Rewire consumable: the next test doesn't use up a try.
@@ -27,13 +30,13 @@ var rewire_armed := false
 var part_bonus: Dictionary = {}
 ## Money lines paid at the end of the job (see JobEconomy), empty until then.
 var last_payout: Array[Dictionary] = []
-var _paid_part_ids: Dictionary = {}  # part id -> true
 
 
 func _init(p_balance: BalanceDef = null, p_money: int = -1) -> void:
 	balance = p_balance if p_balance != null else load(Scorer.DEFAULT_BALANCE_PATH) as BalanceDef
 	money = p_money if p_money >= 0 else balance.start_money
-	editor.changed.connect(_forget_removed_parts)
+	# A method Callable holds no strong ref, so this is not a reference cycle.
+	editor.can_place = Callable(self, "can_place")
 
 
 func can_afford_fee(p_job: JobDef) -> bool:
@@ -51,36 +54,50 @@ func start(p_job: JobDef) -> bool:
 	best_score = 0
 	tests_spent = 0
 	rewire_armed = false
-
+	discards_left = balance.discards_per_job
 	last_payout.clear()
-	_paid_part_ids.clear()
 	return true
 
 
-## A part's price after Gadgets (e.g. Grandpa's Resistor Tin).
-func part_cost(def: PartDef) -> int:
-	var cost := def.price
-	for g: Gadget in gadgets:
-		cost = g.modify_part_cost(def, cost)
-	return maxi(cost, 0)
-
-
-## Price of placed parts not yet charged.
-func pending_cost() -> int:
-	var cost := 0
+## Placed copies of a (non-fixed) part type on the canvas.
+func placed_of(id: String) -> int:
+	var n := 0
 	for part: PlacedPart in editor.schematic.parts:
-		if not part.fixed and not _paid_part_ids.has(part.id):
-			cost += part_cost(part.def)
-	return cost
+		if not part.fixed and part.def.id == id:
+			n += 1
+	return n
 
 
-## Money as the player sees it: parts on the canvas are already spent.
-func display_money() -> int:
-	return money - pending_cost()
+## Copies of `def` that can still be placed: hand cards minus placed ones.
+## -1 = unlimited (labels, or no deck).
+func available(def: PartDef) -> int:
+	if deck == null or def.is_label():
+		return -1
+	return deck.hand_count(def.id) - placed_of(def.id)
 
 
-func can_afford_parts() -> bool:
-	return display_money() >= 0
+func can_place(def: PartDef) -> bool:
+	return available(def) != 0
+
+
+## More copies of some part on the canvas than cards in hand (e.g. after undo
+## brings back a part whose card was discarded).
+func over_hand() -> bool:
+	if deck == null:
+		return false
+	for part: PlacedPart in editor.schematic.parts:
+		if not part.fixed and available(part.def) < 0 and not part.def.is_label():
+			return true
+	return false
+
+
+## Part ids used on the canvas (one entry per placed part), for the deck.
+func used_part_ids() -> Array[String]:
+	var out: Array[String] = []
+	for part: PlacedPart in editor.schematic.parts:
+		if not part.fixed and not part.def.is_label():
+			out.append(part.def.id)
+	return out
 
 
 func tests_left() -> int:
@@ -95,7 +112,7 @@ func placed_count() -> int:
 ## Max placed parts for this job (boss modifier), or -1 for no limit.
 func part_limit() -> int:
 	if job != null and job.modifier == "penny_pincher":
-		return balance.penny_pincher_max_parts
+		return job.get_part_limit(balance)
 	return -1
 
 
@@ -125,19 +142,15 @@ func target() -> int:
 
 
 func can_test() -> bool:
-	return (state == State.DESIGN and tests_left() > 0 and editor.can_test() and can_afford_parts()
+	return (state == State.DESIGN and tests_left() > 0 and editor.can_test() and not over_hand()
 			and not over_part_limit())
 
 
-## Runs a TEST: charges pending parts, scores, and ends the job on a target hit
-## or when the last test is used. Returns null if a test isn't allowed now.
+## Runs a TEST: scores, and ends the job on a target hit or when the last test is
+## used. Returns null if a test isn't allowed now.
 func test() -> ScoreContext:
 	if not can_test():
 		return null
-	money -= pending_cost()
-	for part: PlacedPart in editor.schematic.parts:
-		if not part.fixed:
-			_paid_part_ids[part.id] = true
 	var ctx := editor.run_test(gadgets, balance, part_bonus)
 	if rewire_armed:
 		rewire_armed = false
@@ -158,11 +171,3 @@ func test() -> ScoreContext:
 func is_over() -> bool:
 	return state == State.COMPLETE or state == State.FAILED
 
-
-## A paid part that leaves the canvas loses its paid status: undo can rewind the
-## schematic's id counter, and a new part must not inherit a paid id.
-# TODO(design): so a paid part brought back by undo/redo is charged again.
-func _forget_removed_parts() -> void:
-	for id: int in _paid_part_ids.keys():
-		if editor.schematic.get_part(id) == null:
-			_paid_part_ids.erase(id)

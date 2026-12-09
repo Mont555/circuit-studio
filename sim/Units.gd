@@ -35,3 +35,46 @@ static func ohms(r: float) -> String:
 		var k := r / 1000.0
 		return ("%dk" % roundi(k)) if is_equal_approx(k, roundf(k)) else ("%.1fk" % k)
 	return "%d" % roundi(r)
+
+
+static func milliwatts(w: float) -> String:
+	var mw := w * 1000.0
+	return ("%.1f mW" if absf(mw) < 100.0 else "%.0f mW") % mw
+
+
+## A power window: "40-60 mW" (no unit with `unit` false).
+static func mw_range(lo: float, hi: float, unit: bool = true) -> String:
+	return "%s-%s%s" % [num(lo * 1000.0, 0), num(hi * 1000.0, 0), " mW" if unit else ""]
+
+
+## A check's reading in its unit: volts, milliamps (LED) or milliwatts (power).
+static func reading(kind: String, v: float) -> String:
+	match kind:
+		"voltage":
+			return volts(v)
+		"power":
+			return milliwatts(v)
+	return milliamps(v)
+
+
+
+## Capacitance: "47uF", "2.2uF", "1000uF" (the font has no micro sign).
+static func farads(f: float) -> String:
+	return "%suF" % num(f * 1e6, 1)
+
+
+## Time: "1.2 s", "350 ms".
+static func seconds(s: float) -> String:
+	if absf(s) < 1.0:
+		return "%d ms" % roundi(s * 1000.0)
+	return "%s s" % num(s, 2)
+
+
+## Frequency: "1.25 Hz".
+static func hertz(f: float) -> String:
+	return "%s Hz" % num(f, 2)
+
+
+## A 0..1 share as a percentage: "62%".
+static func percent(x: float) -> String:
+	return "%d%%" % roundi(x * 100.0)

@@ -28,6 +28,11 @@ var rng: RandomNumberGenerator
 var _count := 0
 ## Truth tables already used this run (so jobs don't repeat).
 var _used: Dictionary = {}
+## Part types the player owns (RunState sets it from the deck): logic jobs are rated and
+## solved with these gates only; analog families needing a missing part are skipped.
+## Empty = every gate.
+# TODO(design): rates by gate types, not copies (a job may want 2 NORs with 1 owned).
+var owned_parts: Array[String] = []
 
 
 func _init(p_balance: BalanceDef, p_rng: RandomNumberGenerator, p_flavor: JobFlavorDef = null) -> void:
@@ -50,13 +55,20 @@ func generate(tier: int, boss: bool) -> JobDef:
 			var job := _try(tier, boss, allow_repeat)
 			if job != null:
 				return job
+	# A deck too narrow for this tier's sizes: fall back to every gate.
+	if not owned_parts.is_empty():
+		var owned := owned_parts
+		owned_parts = []
+		var fallback := generate(tier, boss)
+		owned_parts = owned
+		return fallback
 	push_error("JobGenerator: no job found for tier %d" % tier)
 	return null
 
 
 func _try(tier: int, boss: bool, allow_repeat: bool = false) -> JobDef:
 	var n := rng.randi_range(balance.gen_value(balance.gen_inputs_min, tier), balance.gen_value(balance.gen_inputs_max, tier))
-	var gates := unlocked_gates(tier)
+	var gates := available_gates()
 	var banned: Array[String] = []
 	if not boss and gates.size() > 2 and rng.randf() < balance.gen_chance(balance.gen_ban_chance, tier):
 		banned.append(gates[rng.randi_range(0, gates.size() - 1)])
@@ -87,13 +99,22 @@ func _try(tier: int, boss: bool, allow_repeat: bool = false) -> JobDef:
 	return _make_job(tier, boss, n, funcs, table, banned)
 
 
-## Logic gate part ids unlocked by `tier`, sorted.
-static func unlocked_gates(tier: int) -> Array[String]:
+## Every logic gate part id, sorted.
+static func all_gates() -> Array[String]:
 	var out: Array[String] = []
 	for d: PartDef in PartLibrary.all_defs():
-		if d.category == "logic" and d.unlock_tier <= tier:
+		if d.category == "logic":
 			out.append(d.id)
 	out.sort()
+	return out
+
+
+## Gates a job is rated with: the owned ones if `owned_parts` is set, else all.
+func available_gates() -> Array[String]:
+	var out: Array[String] = []
+	for id: String in all_gates():
+		if owned_parts.is_empty() or owned_parts.has(id):
+			out.append(id)
 	return out
 
 

@@ -24,7 +24,7 @@ spec = {
 "outputs": ["Y"],
 "rows": [[0, 1], [1, 0]]
 }
-par_parts = 2
+par_parts = 1
 banned_parts = PackedStringArray("not")
 modifier = ""
 reference_parts = PackedStringArray("nand")

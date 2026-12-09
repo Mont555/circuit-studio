@@ -10,7 +10,7 @@ display_name = "Colour Code Chart"
 rarity = "common"
 price = 5
 description = "+2 mult per different resistor value used"
-modes = PackedStringArray("analog")
+modes = PackedStringArray("analog", "timing")
 params = {
 "mult_per_value": 2.0
 }

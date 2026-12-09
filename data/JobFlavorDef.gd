@@ -8,5 +8,7 @@ extends Resource
 @export var templates: PackedStringArray = PackedStringArray()
 ## Analog jobs (voltages and LEDs).
 @export var analog_templates: PackedStringArray = PackedStringArray()
+## Timing jobs (blinking and delays).
+@export var timing_templates: PackedStringArray = PackedStringArray()
 ## Appended to boss jobs.
 @export var boss_line: String = ""

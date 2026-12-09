@@ -60,7 +60,7 @@ func test_generated_jobs_have_the_tier_difficulty() -> void:
 			assert_not_null(job, "tier %d job generated" % tier)
 			var n: int = (job.spec["inputs"] as Array).size()
 			var outs: int = (job.spec["outputs"] as Array).size()
-			var gates := JobGenerator.unlocked_gates(tier)
+			var gates := JobGenerator.all_gates()
 			for b: String in job.banned_parts:
 				gates.erase(b)
 			var total := 0
@@ -82,7 +82,6 @@ func test_generated_jobs_have_the_tier_difficulty() -> void:
 			for id: String in job.reference_parts:
 				var def := PartLibrary.get_def(id)
 				assert_true(job.allows_part(def), "%s may use %s" % [job.id, id])
-				assert_lte(def.unlock_tier, tier)
 
 
 func test_truth_table_rows_are_in_order() -> void:
@@ -144,14 +143,14 @@ func test_padding_never_earns_more_money() -> void:
 			var lean_money := JobEconomy.total(JobEconomy.payout_breakdown(job, balance, lean.score, 2, 50))
 			for pad_id: String in ["nand", "nor", "xor"]:
 				var def := PartLibrary.get_def(pad_id)
-				if not job.allows_part(def) or def.unlock_tier > tier:
+				if not job.allows_part(def):
 					continue
 				for k in range(1, 5):
 					var extra: Array[String] = []
 					for j in k:
 						extra.append(pad_id)
 					var padded := _reference_ctx(job, extra)
-					var padded_money := JobEconomy.total(JobEconomy.payout_breakdown(job, balance, padded.score, 2, 50)) - k * def.price
+					var padded_money := JobEconomy.total(JobEconomy.payout_breakdown(job, balance, padded.score, 2, 50))
 					assert_lte(padded_money, lean_money, "%s + %d %s" % [job.id, k, pad_id])
 
 
@@ -162,3 +161,35 @@ func test_run_deals_generated_jobs() -> void:
 		assert_true(job.id.begins_with("gen_t1_"))
 	assert_true(run.reroll_board())
 	assert_eq(run.board.size(), balance.board_size)
+
+func test_jobs_are_rated_with_owned_parts_only() -> void:
+	var owned: Array[String] = ["and", "not", "or"]
+	for tier in range(1, balance.win_tier + 1):
+		var gen := _gen(400 + tier)
+		gen.owned_parts = owned
+		assert_eq(gen.available_gates(), owned, "XOR/NAND/NOR left out")
+		for i in 10:
+			var job := gen.generate(tier, i % 4 == 0)
+			assert_not_null(job)
+			for id: String in job.reference_parts:
+				assert_true(owned.has(id), "%s: %s is owned" % [job.id, id])
+
+
+func test_narrow_deck_falls_back_to_all_gates() -> void:
+	var gen := _gen(500)
+	gen.owned_parts.assign(["and"])
+	assert_not_null(gen.generate(3, false), "AND alone can't make tier 3 jobs: fall back")
+	assert_eq(gen.owned_parts.size(), 1, "owned set restored")
+	assert_eq(gen.owned_parts[0], "and")
+
+
+func test_run_board_jobs_fit_the_deck() -> void:
+	var run := RunState.new(balance, 21)
+	var types := run.deck.card_types()
+	assert_false(types.has("xor"), "starting deck has no XOR")
+	for t in 3:
+		for job: JobDef in run.board:
+			for id: String in job.reference_parts:
+				assert_true(types.has(id), "%s: %s is in the deck" % [job.id, id])
+		run.tier += 1
+		run._deal_board()

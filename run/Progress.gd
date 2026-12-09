@@ -1,12 +1,13 @@
 class_name Progress
 extends RefCounted
 ## Unlocks kept between runs (user://progress.cfg).
-## Analog mode unlocks by winning a Logic run (user decision). For testing, debug
+## Analog mode unlocks by winning a Logic run, Timing by winning an Analog run (user
+## decisions). For testing, debug
 ## builds (running from the editor) have every mode unlocked.
 
 const PATH := "user://progress.cfg"
 ## Mode -> the mode whose win unlocks it.
-const UNLOCKED_BY := {"analog": "logic"}
+const UNLOCKED_BY := {"analog": "logic", "timing": "analog"}
 
 ## Tests set this to check the real rules; null = OS.is_debug_build().
 static var debug_override: Variant = null

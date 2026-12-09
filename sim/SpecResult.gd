@@ -19,6 +19,8 @@ var checks: Array[Dictionary] = []
 var analog: AnalogSolver.Result
 ## Analog: part ids of LEDs / diodes that burnt out.
 var burnt: Array[int] = []
+## Waveform specs: the time-step run (its last step is also in `analog`).
+var transient: TransientSolver.Result
 ## Analog: the battery is shorted.
 var short: bool = false
 var oscillating: bool = false

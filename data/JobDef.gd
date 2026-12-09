@@ -35,6 +35,9 @@ extends Resource
 @export var banned_parts: PackedStringArray = PackedStringArray()
 ## Boss modifier id, e.g. "penny_pincher". Empty for regular jobs.
 @export var modifier: String = ""
+## Penny Pincher: most placed parts on this job (-1 = balance.penny_pincher_max_parts).
+## Timing bosses set it to their minimal build, which needs more than the default.
+@export var part_limit: int = -1
 ## The intended lean build, as part ids (checked against the balance test's reference build).
 @export var reference_parts: PackedStringArray = PackedStringArray()
 
@@ -58,9 +61,21 @@ func get_fee(balance: BalanceDef) -> int:
 	return fee if fee >= 0 else balance.fee_for_tier(tier)
 
 
+## The full payout: the tier's pay plus the difficulty bonus (a boss doubles both).
+## A hand-set `payout` is used as it is.
 func get_payout(balance: BalanceDef) -> int:
-	var base := payout if payout >= 0 else balance.payout_for_tier(tier)
+	if payout >= 0:
+		return int(payout * balance.boss_payout_multiplier) if is_boss else payout
+	var base := balance.payout_for_tier(tier) + balance.difficulty_bonus(get_difficulty(balance))
 	return int(base * balance.boss_payout_multiplier) if is_boss else base
+
+
+## The part of get_payout that comes from the job's difficulty (0 for a hand-set payout).
+func get_difficulty_bonus(balance: BalanceDef) -> int:
+	if payout >= 0:
+		return 0
+	var bonus := balance.difficulty_bonus(get_difficulty(balance))
+	return int(bonus * balance.boss_payout_multiplier) if is_boss else bonus
 
 
 func get_target_score(balance: BalanceDef) -> int:
@@ -80,3 +95,43 @@ func create_schematic() -> Schematic:
 		part.value = float(fp.get("value", 0.0))
 		part.fixed = true
 	return sch
+
+
+## How much work the job is: its minimal build's parts (balance.difficulty_heavy_parts
+## count double: transistors, op-amps...), +1 for a signal source the circuit must
+## handle at two levels, and for logic +1 per input past two and per extra output.
+## Falls back to par_parts for hand-made jobs without a known minimal build.
+func effort(balance: BalanceDef) -> int:
+	var e := 0
+	if reference_parts.is_empty():
+		e = maxi(par_parts, 1)
+	for id: String in reference_parts:
+		e += 2 if balance.difficulty_heavy_parts.has(id) else 1
+	if spec.has("signal"):
+		e += 1
+	if spec_type == "truth_table":
+		e += maxi((spec.get("inputs", []) as Array).size() - 2, 0)
+		e += maxi((spec.get("outputs", []) as Array).size() - 1, 0)
+	return e
+
+
+## Difficulty 1 (easy) .. 5 (expert): effort against balance.difficulty_steps.
+func get_difficulty(balance: BalanceDef) -> int:
+	var e := effort(balance)
+	var d := 1
+	for step: int in balance.difficulty_steps:
+		if e > step:
+			d += 1
+	return clampi(d, 1, 5)
+
+
+const DIFFICULTY_NAMES: Array[String] = ["EASY", "FAIR", "TRICKY", "HARD", "EXPERT"]
+
+
+static func difficulty_name(level: int) -> String:
+	return DIFFICULTY_NAMES[clampi(level, 1, 5) - 1]
+
+
+## The Penny Pincher part limit for this job.
+func get_part_limit(balance: BalanceDef) -> int:
+	return part_limit if part_limit >= 0 else balance.penny_pincher_max_parts

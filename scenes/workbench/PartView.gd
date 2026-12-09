@@ -7,6 +7,9 @@ extends Node2D
 const PART_SHADER := preload("res://scenes/workbench/part.gdshader")
 ## Extra room around the body for drop shadows and shapes that overhang the pins.
 const MARGIN := 0.75
+## Hover wobble: rocking speed (rad/s of the sine) and peak angle in radians.
+const WOBBLE_SPEED := 18.0
+const WOBBLE_ANGLE := 0.06
 
 var part: PlacedPart
 ## Print the part's name on it (off for the small drawer models).
@@ -14,8 +17,13 @@ var show_label: bool = true
 var _rect := Rect2()
 var _mat: ShaderMaterial
 var _leads: _LeadLayer
+## Pin letters on the body (the NPN's B, C, E).
+var _pin_tags: _PinTagLayer
 var _label: _LabelLayer
 var _home := Vector2.ZERO
+var _wobble := 0.0
+## Body centre in local pixels: the wobble pivot.
+var _face_px := Vector2.ZERO
 var _pop_tween: Tween
 ## Scale about the part's visual centre (drop-in animation); 1 = at rest.
 var pop_scale: float = 1.0:
@@ -31,6 +39,8 @@ func _init() -> void:
 	_leads = _LeadLayer.new()
 	_leads.show_behind_parent = true
 	add_child(_leads)
+	_pin_tags = _PinTagLayer.new()
+	add_child(_pin_tags)
 	_label = _LabelLayer.new()
 	add_child(_label)
 
@@ -47,6 +57,7 @@ func setup(p: PlacedPart, pixel_position: bool = true) -> void:
 		_home = Vector2(p.pos * PartArt.CELL)
 		_place()
 	var face := rel + size / 2.0
+	_face_px = face * PartArt.CELL
 	var st := PartArt.style(p.def)
 	for key: String in st:
 		_mat.set_shader_parameter(key, st[key])
@@ -56,8 +67,16 @@ func setup(p: PlacedPart, pixel_position: bool = true) -> void:
 	_mat.set_shader_parameter("face_half_h", maxf(size.y / 2.0, 0.5))
 	if p.def.sim_type == "resistor":
 		_mat.set_shader_parameter("bands", PartArt.resistor_bands(p.value))
+	elif p.def.sim_type == "pot":
+		_mat.set_shader_parameter("dial", p.value)
 	_leads.leads = PartArt.leads(p)
 	_leads.queue_redraw()
+	var tags: Array = []
+	for tag: Array in PartArt.pin_tags(p.def):
+		tags.append([PartArt.xform(tag[0], p.rotation, p.mirrored) * PartArt.CELL, tag[1], tag[2]])
+	_pin_tags.tags = tags
+	_pin_tags.visible = show_label
+	_pin_tags.queue_redraw()
 	_label.visible = show_label
 	_label.text = PartArt.label_text(p)
 	_label.size = PartArt.label_size(p)
@@ -77,7 +96,28 @@ func set_light(glow: float, burnt: bool) -> void:
 ## Tint (selection, cutter target) and hover wobble.
 func set_look(tint: Color, wobble: float) -> void:
 	_mat.set_shader_parameter("tint", tint)
-	_mat.set_shader_parameter("wobble", wobble)
+	_wobble = wobble
+	set_process(wobble > 0.0)
+	if wobble <= 0.0:
+		_apply_wobble(0.0)
+
+
+# Godot turns processing on at ready when _process exists: only wobbling parts run it.
+func _ready() -> void:
+	set_process(_wobble > 0.0)
+
+
+func _process(_delta: float) -> void:
+	_apply_wobble(sin(Time.get_ticks_msec() / 1000.0 * WOBBLE_SPEED) * WOBBLE_ANGLE * _wobble)
+
+
+## Rocks the body (in the shader) and its printed labels by `angle` radians about
+## the body's centre, so the labels move with the part.
+func _apply_wobble(angle: float) -> void:
+	_mat.set_shader_parameter("wobble_angle", angle)
+	for layer: Node2D in [_pin_tags, _label]:
+		layer.rotation = angle
+		layer.position = _face_px - _face_px.rotated(angle)
 
 
 ## Drops the part onto the board: starts big and transparent ("closer to the
@@ -127,6 +167,15 @@ class _LeadLayer:
 			PartArt.draw_tube(self, lead, 3.0, PartArt.CHROME, false)
 		for lead: Array in leads:
 			PartArt.draw_ball(self, lead[0], 2.4, PartArt.CHROME)
+
+
+class _PinTagLayer:
+	extends Node2D
+	var tags: Array = []  # [position px, text, font px]
+
+	func _draw() -> void:
+		for tag: Array in tags:
+			PartArt.draw_label(self, tag[0], tag[1], tag[2])
 
 
 class _LabelLayer:

@@ -1,24 +1,33 @@
 class_name ShopPanel
 extends Control
-## The shop between jobs: Gadget and consumable offers with BUY buttons, the
-## player's rack with SELL buttons, a reroll whose price rises each use, and the
-## way back to the job board. Presentation only: it reads RunState and emits.
+## The shop between jobs: Gadget and consumable offers with BUY buttons, every part
+## of the mode for the inventory (never sells out), the player's rack with SELL buttons, a reroll whose price
+## rises each use, and the way back to the job board. Presentation only: it reads
+## RunState and emits.
 
 signal buy_gadget(index: int)
 signal buy_consumable(index: int)
+signal buy_part(index: int)
 signal sell_gadget(index: int)
 signal reroll_pressed
 signal done_pressed
 
-const CARD_SIZE := Vector2(94, 160)
+const CARD_SIZE := Vector2(94, 140)
 
 var _col: VBoxContainer
 var _header: Label
+var _odds: RichTextLabel
 var _offers: HBoxContainer
+var _parts_caption: Label
+var _parts_row: HFlowContainer
 var _sell_row: HFlowContainer
 var _sell_caption: Label
 var _reroll: Button
 var _done: Button
+## Opened from the job board: only the parts for sale.
+var parts_only: bool = false
+## Backdrop strength, 0..1 (faded in on open).
+var _dim: float = 1.0
 
 
 func _ready() -> void:
@@ -29,10 +38,34 @@ func _ready() -> void:
 	add_child(_col)
 	_header = CgiFx.metal_label(_col, "PARTS & GADGETS SHOP", CgiFonts.display(900), 16, CgiFx.Metal.GOLD, Color("1a0c04"), 3)
 	_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Hug the text: the glint sweeps the label's width, so a full-width label
+	# would spend the shine on empty space (the logo is text-wide too).
+	_header.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	# Gadget rarity odds, boosted by the difficulty of the job just completed.
+	_odds = RichTextLabel.new()
+	_odds.bbcode_enabled = true
+	_odds.fit_content = true
+	_odds.scroll_active = false
+	_odds.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_odds.custom_minimum_size = Vector2(440, 0)
+	_odds.add_theme_font_size_override("normal_font_size", 8)
+	_odds.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	_col.add_child(_odds)
 	_offers = HBoxContainer.new()
 	_offers.alignment = BoxContainer.ALIGNMENT_CENTER
 	_offers.add_theme_constant_override("separation", 5)
 	_col.add_child(_offers)
+	_parts_caption = Label.new()
+	_parts_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_parts_caption.add_theme_font_size_override("font_size", 8)
+	_parts_caption.add_theme_color_override("font_color", Color("b8c8e8"))
+	_col.add_child(_parts_caption)
+	_parts_row = HFlowContainer.new()
+	_parts_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	_parts_row.add_theme_constant_override("h_separation", 5)
+	_parts_row.add_theme_constant_override("v_separation", 4)
+	_parts_row.custom_minimum_size = Vector2(440, 0)
+	_col.add_child(_parts_row)
 	_sell_caption = Label.new()
 	_sell_caption.text = "YOUR RACK  ·  sell for half price"
 	_sell_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -58,22 +91,30 @@ func _ready() -> void:
 	CgiTheme.apply_candy(_done, Color("ffe07a"), Color("b06a08"))
 	_done.pressed.connect(func() -> void: done_pressed.emit())
 	resized.connect(_layout)
+	# Flow rows settle a frame later: re-fit when the column's height changes.
+	_col.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.06, 0.55))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.06, 0.55 * _dim))
 
 
-func open(run: RunState) -> void:
+## `p_parts_only`: opened from the job board, just the parts (BACK returns there).
+## Opening show (user decision): the backdrop dims in, the sign pops and glints,
+## then every card and button spawns in at once.
+func open(run: RunState, p_parts_only: bool = false) -> void:
+	parts_only = p_parts_only
 	visible = true
-	queue_redraw()
 	refresh(run)
-	var k := 0
-	for c: Node in _offers.get_children():
-		CgiFx.pop_in(c as Control, 0.07 * k)
-		k += 1
-	CgiFx.glint_soon(_header, 0.35)
-	CgiFx.pop_button(_done)
+	var items: Array[Control] = [_parts_caption, _done]
+	for c: Node in _offers.get_children() + _parts_row.get_children():
+		items.append(c as Control)
+	for c: Control in [_sell_caption, _sell_row, _reroll]:
+		if c.visible:
+			items.append(c)
+	CgiFx.open_show(self, _header, items, func(v: float) -> void:
+		_dim = v
+		queue_redraw())
 
 
 func close() -> void:
@@ -82,7 +123,8 @@ func close() -> void:
 
 ## Rebuilds the offers and rack from the run (after a buy, sell or reroll).
 func refresh(run: RunState) -> void:
-	for c: Node in _offers.get_children() + _sell_row.get_children():
+	_odds.text = odds_text(run)
+	for c: Node in _offers.get_children() + _parts_row.get_children() + _sell_row.get_children():
 		c.get_parent().remove_child(c)
 		c.queue_free()
 	for i in run.shop_gadgets.size():
@@ -105,15 +147,31 @@ func refresh(run: RunState) -> void:
 		_offers.add_child(_offer_card(def.display_name, "CONSUMABLE", def.description,
 			[Color("ffb34a"), Color("a0400a")], caption, run.can_buy_consumable(i),
 			func() -> void: buy_consumable.emit(i)))
+	# Every part of the mode, added to the inventory when bought; it never sells out.
+	_parts_caption.text = "PARTS  ·  straight into your hand"
+	_parts_caption.visible = not run.shop_parts.is_empty()
+	for i in run.shop_parts.size():
+		var part := run.shop_parts[i]
+		# "RESISTOR" over "BUY  $1" (user decision: no owned count here).
+		var pb := _button(_parts_row, "%s\nBUY  $%d" % [part.get_short_name(), part.price], 9)
+		pb.custom_minimum_size = Vector2(112, 36)
+		pb.disabled = not run.can_buy_part(i)
+		pb.tooltip_text = "%s: %d chips when scored." % [part.display_name, part.chips]
+		CgiTheme.apply_candy(pb, Color("7ad0ff"), Color("1a4c9a"))
+		pb.pressed.connect(func() -> void: buy_part.emit(i))
 	for i in run.gadgets.size():
 		var g := run.gadgets[i]
 		var b := _button(_sell_row, "SELL %s  $%d" % [g.def.display_name, run.sell_value(g)], 7)
 		b.custom_minimum_size = Vector2(0, 20)
 		b.tooltip_text = g.def.description
 		b.pressed.connect(func() -> void: sell_gadget.emit(i))
-	_sell_caption.visible = not run.gadgets.is_empty()
+	_sell_caption.visible = not run.gadgets.is_empty() and not parts_only
 	_reroll.text = "REROLL  $%d" % run.shop_reroll_cost()
 	_reroll.disabled = not run.can_reroll_shop()
+	for n: Control in [_odds, _offers, _sell_row, _reroll]:
+		n.visible = not parts_only
+	_header.text = "PARTS SHOP" if parts_only else "PARTS & GADGETS SHOP"
+	_done.text = "BACK TO BOARD" if parts_only else "TO JOB BOARD"
 	_layout()
 
 
@@ -184,6 +242,24 @@ func _layout() -> void:
 	# Pin the column to the panel: a Control never shrinks back by itself, so a
 	# momentarily wide row (e.g. while old cards were still attached) would leave
 	# it oversized and push the centred content right.
+	# A short window scales the whole shop down so it never runs over the drawer.
 	var h := _col.get_combined_minimum_size().y
-	_col.position = Vector2(0, ((size.y - h) / 2.0)).round()
-	_col.size = Vector2(size.x, h)
+	var s := minf(1.0, (size.y - 8.0) / maxf(h, 1.0))
+	_col.scale = Vector2(s, s)
+	_col.size = Vector2(size.x / s, h)
+	_col.position = Vector2(0, (size.y - h * s) / 2.0).round()
+
+
+## "GADGET ODDS after a HARD job: COMMON 40% · UNCOMMON 40% · RARE 20%", in rarity colours.
+static func odds_text(run: RunState) -> String:
+	var odds := run.balance.gadget_odds(run.shop_luck)
+	var total := 0
+	for r: String in odds:
+		total += int(odds[r])
+	var parts: Array[String] = []
+	for r: String in odds:
+		var pct := roundi(100.0 * int(odds[r]) / maxf(total, 1.0))
+		parts.append("[color=#%s]%s %d%%[/color]" % [CgiTheme.rarity_colors(r)[0].to_html(false), r.to_upper(), pct])
+	var lvl := run.shop_luck
+	var why := "[color=#%s]after a %s job[/color]" % [DifficultyPips.color_of(lvl).to_html(false), JobDef.difficulty_name(lvl)]
+	return "[center][color=#b8c8e8]GADGET ODDS %s:[/color]  %s[/center]" % [why, "  ·  ".join(parts)]

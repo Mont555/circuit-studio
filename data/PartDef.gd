@@ -4,6 +4,8 @@ extends Resource
 
 @export var id: String = ""
 @export var display_name: String = ""
+## Name on buttons, the board and messages (empty = the id in capitals).
+@export var short_name: String = ""
 ## "logic", "analog", "timing", "io" (job terminals) or "label" (ground / power rails).
 ## Game modes show their own drawer categories (RunState.drawer_parts).
 @export var category: String = "logic"
@@ -15,17 +17,29 @@ extends Resource
 @export var pin_offsets: Array[Vector2i] = []
 @export var pin_names: PackedStringArray = PackedStringArray()
 @export var chips: int = 0
+## Parts are owned as cards in the run's deck (PartDeck); `price` is the shop price of one card.
 @export var price: int = 0
-## First tier this part appears in the drawer (GDD parts catalogue).
-# TODO(design): GDD part packs / owned bins later; for now unlocked parts are unlimited.
-@export var unlock_tier: int = 1
 ## Values the player can own for value parts (ohms, farads). Empty for other parts.
 @export var values: PackedFloat64Array = PackedFloat64Array()
 ## Analog model (AnalogSolver): diodes and LEDs conduct once forward_voltage is
 ## reached, through series_resistance; past max_current they burn out (0 = never).
+## NPN transistors: the base-emitter junction is such a diode; the collector current
+## is `gain` x base current until the transistor saturates at `saturation_voltage`;
+## max_current limits the collector. Op-amps: `gain` is the open-loop gain and
+## max_current the most its output can drive.
+## Signal sources: series_resistance is the internal resistance.
+## Zener diodes: forward like a diode; reverse, they conduct once the breakdown
+## voltage (the part's value, from `values`) is reached, through series_resistance.
+## Potentiometers: series_resistance is the whole track; the value is the wiper
+## position (0..1 from pin A to pin B).
+## Capacitors: the value is the capacitance in farads. 555 timers: max_current is
+## the most OUT can source or sink (the model's internals are AnalogSolver constants).
+## D flip-flops and counters: max_current is the most any output can source or sink.
 @export var forward_voltage: float = 0.0
 @export var series_resistance: float = 0.0
 @export var max_current: float = 0.0
+@export var gain: float = 0.0
+@export var saturation_voltage: float = 0.0
 ## For global labels only: the net they join ("GND", "+5V").
 @export var net_label: String = ""
 @export var symbol_texture: Texture2D
@@ -57,3 +71,8 @@ func get_body() -> Rect2i:
 
 func pin_count() -> int:
 	return pin_offsets.size()
+
+
+## "RESISTOR", "555": the part's name on buttons and in messages.
+func get_short_name() -> String:
+	return short_name if short_name != "" else id.to_upper()

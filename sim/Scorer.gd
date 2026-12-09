@@ -43,8 +43,15 @@ static func tally(ctx: ScoreContext, gadgets: Array = [], balance: BalanceDef = 
 	ctx.xmult = 1.0
 	ctx.events.append({"kind": "base", "source": "job", "amount": 0.0, "chips": ctx.chips, "mult": ctx.mult})
 
+	# Parts beyond the job's par score no chips (user decision: padding must never
+	# outscore the lean build now that parts are free deck cards). Gadgets still see
+	# every part, so part-count Gadgets keep rewarding padding.
+	# TODO(design): "beyond par" = the last placed ones.
+	var scored := 0
 	for part: PlacedPart in ctx.scored_parts:
-		ctx.add_chips(part.def.chips + int(ctx.part_bonus.get(part.def.id, 0)), "part:%d" % part.id)
+		scored += 1
+		if job.par_parts <= 0 or scored <= job.par_parts:
+			ctx.add_chips(part.def.chips + int(ctx.part_bonus.get(part.def.id, 0)), "part:%d" % part.id)
 		_run_hook(ctx, gadgets, &"on_part_scored", [ctx, part])
 
 	# Efficiency bonuses.

@@ -100,7 +100,7 @@ func _sync_parts(preview: Dictionary) -> void:
 			tint = Color(1.0, 0.1, 0.1, 0.45)
 		elif editor.is_part_selected(part):
 			tint = Color(1.0, 0.85, 0.3, 0.22)
-		view.set_look(tint, 1.0 if part == hovered and not part.fixed else 0.0)
+		view.set_look(tint, 1.0 if part == hovered else 0.0)
 		if part.def.sim_type == "led":
 			var glow := 0.0
 			if analog != null and analog.solved:
@@ -114,6 +114,20 @@ func _sync_parts(preview: Dictionary) -> void:
 			_views.erase(id)
 	for i in created.size():
 		created[i].drop_in(i * DROP_STAGGER)
+
+
+## Timing playback: a new frame of the time-step run, relighting only the LEDs and
+## the wires (cheaper than refresh() every frame).
+func show_frame(res: AnalogSolver.Result) -> void:
+	analog = res
+	for part: PlacedPart in editor.schematic.parts:
+		if part.def.sim_type == "led" and _views.has(part.id):
+			var glow := 0.0
+			if res != null and res.solved:
+				glow = clampf(res.current_of(part.id) / LED_FULL_AMPS, 0.0, 1.5)
+			(_views[part.id] as PartView).set_light(glow, burnt_ids.has(part.id))
+	_wires.queue_redraw()
+	_overlay.queue_redraw()
 
 
 ## Analog read-out for the canvas (null clears it).
@@ -167,7 +181,7 @@ func _sync_ghosts(preview: Dictionary) -> void:
 	if drag != Vector2i.ZERO:
 		for id: int in editor.selected_part_ids:
 			var part := editor.schematic.get_part(id)
-			if part != null and not part.fixed:
+			if part != null:
 				ghosts.append(PlacedPart.new(part.def, part.pos + drag, part.rotation, part.mirrored))
 	while _ghost_root.get_child_count() > ghosts.size():
 		var last := _ghost_root.get_child(_ghost_root.get_child_count() - 1)

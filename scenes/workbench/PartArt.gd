@@ -5,7 +5,7 @@ extends RefCounted
 
 const CELL := 16
 
-enum Shape { BOX, AND, OR, XOR, NAND, NOR, NOT, INPUT, OUTPUT, BADGE, AXIAL, LED, BATTERY }
+enum Shape { BOX, AND, OR, XOR, NAND, NOR, NOT, INPUT, OUTPUT, BADGE, AXIAL, LED, BATTERY, OPAMP, TRANSISTOR, POT, GROUND }
 enum Mat { PLASTIC, CHROME, GLASS }
 
 ## Tube palettes: [edge, body, highlight].
@@ -70,6 +70,11 @@ static func style(def: PartDef) -> Dictionary:
 		s["top_mat"] = Mat.GLASS
 		s["accent_color"] = Color(1.0, 0.68, 0.12)
 		s["top_bevel"] = 0.58
+	elif t == "ground":
+		# The schematic ground symbol as glossy raised green bars.
+		s["shape"] = Shape.GROUND
+		s["base_bevel"] = 0.12
+		s["body_color"] = Color(0.16, 0.72, 0.36)
 	elif def.is_label():
 		s["shape"] = Shape.BADGE
 		s["base_bevel"] = 0.15
@@ -83,6 +88,20 @@ static func style(def: PartDef) -> Dictionary:
 		s["bands"] = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
 		if t == "diode":
 			s["bands"][0] = Vector4(0.82, 0.84, 0.88, 2.95)  # cathode stripe
+	elif t == "zener":
+		# Glass-orange axial body with a black cathode stripe.
+		s["shape"] = Shape.AXIAL
+		s["base_bevel"] = 0.42
+		s["base_mat"] = Mat.GLASS
+		s["body_color"] = Color(0.95, 0.42, 0.1)
+		s["bands"] = [Vector4(0.08, 0.08, 0.09, 2.95), Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+	elif t == "pot":
+		# Blue trimmer block with a white knob; the knob's slot shows the wiper (dial).
+		s["shape"] = Shape.POT
+		s["base_bevel"] = 0.3
+		s["body_color"] = Color(0.16, 0.36, 0.86)
+		s["accent_color"] = Color(0.95, 0.95, 0.92)
+		s["top_bevel"] = 0.32
 	elif t == "led":
 		s["shape"] = Shape.LED
 		s["base_mat"] = Mat.CHROME
@@ -102,6 +121,38 @@ static func style(def: PartDef) -> Dictionary:
 		s["top_mat"] = Mat.GLASS
 		s["accent_color"] = Color(0.15, 0.85, 1.0)
 		s["top_bevel"] = 0.58
+	elif t == "source":
+		# Signal terminal: an input-style dome in violet.
+		s["shape"] = Shape.INPUT
+		s["base_mat"] = Mat.CHROME
+		s["base_bevel"] = 0.18
+		s["accent_color"] = Color(0.72, 0.3, 1.0)
+		s["top_bevel"] = 0.52
+	elif t == "opamp":
+		# Glossy indigo triangle; its inputs are labelled + and − (pin_tags).
+		s["shape"] = Shape.OPAMP
+		s["body_color"] = Color(0.3, 0.22, 0.82)
+		s["base_bevel"] = 0.32
+	elif t == "npn":
+		# Glossy black disc; pin letters B, C, E are printed by its leads (pin_tags).
+		s["shape"] = Shape.TRANSISTOR
+		s["body_color"] = Color(0.14, 0.15, 0.19)
+		s["base_bevel"] = 0.55
+	elif t == "capacitor":
+		# Glossy royal-blue electrolytic can lying on its side, a pale minus stripe at
+		# pin 2 (the side that goes toward ground).
+		s["shape"] = Shape.AXIAL
+		s["base_bevel"] = 0.5
+		s["body_color"] = Color(0.12, 0.3, 0.85)
+		s["bands"] = [Vector4(0.82, 0.88, 0.96, 2.85), Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+	elif t == "timer":
+		# Glossy black DIP chip; pin names printed by the leads (pin_tags).
+		s["base_bevel"] = 0.22
+		s["body_color"] = Color(0.12, 0.12, 0.15)
+	elif t == "dff" or t == "counter":
+		# Logic chips: glossy DIPs tinted navy (flip-flop) or plum (counter).
+		s["base_bevel"] = 0.22
+		s["body_color"] = Color(0.1, 0.14, 0.32) if t == "dff" else Color(0.26, 0.1, 0.28)
 	return s
 
 
@@ -125,14 +176,30 @@ static func resistor_bands(ohms: float) -> Array:
 
 ## Text printed on the part.
 static func label_text(part: PlacedPart) -> String:
+	if part.def.sim_type == "ground":
+		return ""  # the symbol says it
 	if part.def.is_label():
 		return part.def.net_label
 	if part.label != "":
+		# A job's fixed LOAD resistor shows its value too: "LOAD 22".
+		if part.def.sim_type == "resistor":
+			return "%s %s" % [part.label, Units.ohms(part.value)]
 		return part.label
 	if part.def.values.size() > 0:
-		return Units.ohms(part.value) if part.def.sim_type == "resistor" else str(part.value)
-	if part.def.sim_type == "diode":
+		match part.def.sim_type:
+			"resistor":
+				return Units.ohms(part.value)
+			"zener":
+				return "%.1fV" % part.value
+			"pot":
+				return "%d%%" % roundi(part.value * 100.0)
+			"capacitor":
+				return Units.farads(part.value)
+		return str(part.value)
+	if part.def.sim_type == "diode" or part.def.sim_type == "opamp" or part.def.sim_type == "npn":
 		return ""
+	if part.def.sim_type in ["timer", "dff", "counter"]:
+		return part.def.get_short_name()
 	return part.def.id.to_upper()
 
 
@@ -141,6 +208,9 @@ static func label_text(part: PlacedPart) -> String:
 ## The shapes are not symmetric in their bounds (e.g. OR's concave back), so
 ## each one has its own visual centre.
 static func label_anchor(def: PartDef) -> Dictionary:
+	if def.sim_type == "counter":
+		# Between Q0 and Q1, clear of the CLK tag on the left.
+		return {"center": Vector2(1.9, 2.0), "width": 2.4}
 	match int(style(def)["shape"]):
 		Shape.AND:
 			return {"center": Vector2(1.95, 1.0), "width": 2.2}
@@ -164,6 +234,12 @@ static func label_anchor(def: PartDef) -> Dictionary:
 			return {"center": Vector2(2.0, 1.05), "width": 2.2}
 		Shape.BATTERY:
 			return {"center": Vector2(0.0, 2.7), "width": 1.5}
+		Shape.OPAMP:
+			return {"center": Vector2(2.1, 1.0), "width": 1.2}
+		Shape.TRANSISTOR:
+			return {"center": Vector2(2.1, 2.0), "width": 1.9}
+		Shape.POT:
+			return {"center": Vector2(2.0, -1.45), "width": 2.6}
 	var body := def.get_body()
 	return {"center": Vector2(body.position) + Vector2(body.size) / 2.0, "width": body.size.x * 0.85}
 
@@ -218,12 +294,49 @@ static func draw_tube(ci: CanvasItem, pts: Array, width: float, palette: Array[C
 		_poly_with_corners(ci, sh, Color(0, 0, 0, 0.35 * alpha), width)
 	_poly_with_corners(ci, pv, Color(palette[0], alpha), width)
 	_poly_with_corners(ci, pv, Color(palette[1], alpha), width * 0.6)
+	_draw_highlight(ci, pv, width, palette[2], alpha)
+
+
+## The light streak along a tube, on its upper / left side (any direction).
+static func _draw_highlight(ci: CanvasItem, pv: PackedVector2Array, width: float, col: Color, alpha: float) -> void:
 	var hw := maxf(width * 0.22, 0.8)
 	for i in pv.size() - 1:
 		var a := pv[i]
 		var b := pv[i + 1]
-		var off := Vector2(0, -width * 0.18) if absf(a.y - b.y) < 0.01 else Vector2(-width * 0.18, 0)
-		ci.draw_line(a + off, b + off, Color(palette[2], 0.85 * alpha), hw, true)
+		var d := (b - a).normalized()
+		var n := Vector2(-d.y, d.x)
+		if n.y > 0.0 or (is_zero_approx(n.y) and n.x > 0.0):
+			n = -n
+		var off := n * width * 0.18
+		ci.draw_line(a + off, b + off, Color(col, 0.85 * alpha), hw, true)
+
+
+## Pin letters printed on a part's body next to where each lead enters, in
+## part-local cells (before rotation / mirroring), one per pin in pin order: the
+## NPN's B, C, E and the op-amp's + and − inputs. Each tag is [cells, text, font px].
+static func pin_tags(def: PartDef) -> Array:
+	var spots: Array[Vector2] = []
+	var size := 8
+	match def.sim_type:
+		"npn":
+			spots = [Vector2(1.05, 2.0), Vector2(2.0, 1.0), Vector2(2.0, 3.0)]
+		"opamp":
+			spots = [Vector2(1.2, 0.0), Vector2(1.2, 2.0)]  # inputs only
+			size = 12  # + and − are small glyphs in this font
+		"timer":
+			spots = [Vector2(0.75, 1.0), Vector2(0.75, 3.0), Vector2(0.75, 5.0), Vector2(2.0, 0.7), Vector2(2.0, 5.3), Vector2(3.2, 3.0)]
+			size = 6
+		"dff":
+			spots = [Vector2(0.6, 1.0), Vector2(0.75, 3.0), Vector2(3.4, 1.0), Vector2(3.4, 3.0)]
+			size = 6
+		"counter":
+			spots = [Vector2(0.75, 4.0), Vector2(3.35, 1.0), Vector2(3.35, 3.0), Vector2(3.35, 5.0), Vector2(3.35, 7.0)]
+			size = 6
+	var out: Array = []
+	for i in mini(spots.size(), def.pin_names.size()):
+		# A real minus sign (the data uses "-", which reads as a short dash).
+		out.append([spots[i], def.pin_names[i].replace("-", "−"), size])
+	return out
 
 
 static func _poly_with_corners(ci: CanvasItem, pv: PackedVector2Array, col: Color, width: float) -> void:

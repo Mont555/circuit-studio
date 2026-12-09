@@ -1,7 +1,7 @@
 class_name ModePanel
 extends Control
-## Mode select over the canvas at the start of a run: Logic, or Analog once a Logic
-## run has been won (Progress). Presentation only.
+## Mode select over the canvas at the start of a run: Logic, Analog once a Logic run
+## has been won, Timing once an Analog run has been won (Progress). Presentation only.
 
 signal mode_chosen(mode: String)
 
@@ -9,6 +9,7 @@ const CARD_SIZE := Vector2(150, 230)
 const INFO := {
 	"logic": ["LOGIC", "Truth tables and logic gates. Make the outputs match the spec.", ["and", "xor"]],
 	"analog": ["ANALOG", "Batteries, resistors and LEDs. Hit the volts and milliamps.", ["resistor", "led"]],
+	"timing": ["TIMING", "Capacitors and the 555 timer. Make the lights blink on the beat.", ["capacitor", "timer555"]],
 }
 
 var _col: VBoxContainer

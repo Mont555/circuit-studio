@@ -34,16 +34,28 @@ func test_place_undo_redo() -> void:
 	assert_eq(ed.schematic.parts[3].id, part.id, "redo restores the same id")
 
 
-func test_fixed_parts_cannot_move_or_be_deleted() -> void:
+func test_fixed_parts_cannot_be_deleted() -> void:
 	var ed := SchematicEditor.new(DOORBELL)
 	var a := ed.schematic.find_part_by_label("A")
 	assert_false(ed.delete_part(a))
-	assert_false(ed.rotate_part(a))
 	ed.select([a], [])
-	assert_false(ed.move_selection(Vector2i(3, 3)))
 	assert_false(ed.delete_selection())
-	assert_eq(a.pos, Vector2i(0, 0))
+	assert_not_null(ed.schematic.find_part_by_label("A"))
 	assert_false(ed.can_undo())
+
+
+# User decision: the player may move and rotate pre-placed parts to lay out the board.
+func test_fixed_parts_can_move_and_rotate() -> void:
+	var ed := SchematicEditor.new(DOORBELL)
+	var a := ed.schematic.find_part_by_label("A")
+	ed.select([a], [])
+	assert_true(ed.move_selection(Vector2i(3, 3)))
+	assert_eq(a.pos, Vector2i(3, 3))
+	assert_true(a.fixed, "still fixed: it can't be deleted")
+	assert_true(ed.rotate_part(a))
+	assert_true(ed.undo())
+	assert_true(ed.undo())
+	assert_eq(ed.schematic.find_part_by_label("A").pos, Vector2i(0, 0), "undo puts it back")
 
 
 func test_no_change_makes_no_undo_step() -> void:
@@ -70,6 +82,22 @@ func test_placed_loose_pins_are_reported_but_allowed() -> void:
 	ed.place_part(_def("not"), Vector2i(20, 20))
 	assert_eq((ed.loose_pins()["placed"] as Array).size(), 2)
 	assert_true(ed.can_test())
+
+
+## Ground symbols share one net, so they count as connected only when a wire or
+## another pin touches their own pin.
+func test_unwired_ground_is_a_loose_pin() -> void:
+	var ed := SchematicEditor.new(DOORBELL)
+	_doorbell_solution(ed)
+	var placed := func() -> int: return (ed.loose_pins()["placed"] as Array).size()
+	var g1 := ed.place_part(_def("ground"), Vector2i(20, 20))
+	assert_eq(placed.call(), 1, "a lone ground flashes")
+	ed.place_part(_def("ground"), Vector2i(26, 20))
+	assert_eq(placed.call(), 2, "two grounds only joined by their label still flash")
+	var r := ed.place_part(_def("not"), Vector2i(20, 24))
+	ed.add_wire([g1.get_pin_position(0), r.get_pin_position(0)])
+	assert_eq(placed.call(), 2, "the wired ground is connected; the other ground and the NOT output still flash")
+	assert_true(ed.can_test(), "placed loose pins only warn")
 
 
 func test_move_drags_attached_wire_ends() -> void:

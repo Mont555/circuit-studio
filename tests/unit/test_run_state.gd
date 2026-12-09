@@ -21,11 +21,14 @@ func _index_of(run: RunState, job_id: String) -> int:
 	return -1
 
 
-## Accepts the first board offer and plays its reference build.
+## Accepts the first board offer and plays its reference build (ignoring the hand:
+## deck rules have their own tests).
 func _play_reference(run: RunState, index: int = 0) -> void:
 	assert_true(run.accept(index))
+	run.session.deck = null
 	R.build_into(run.session.editor, run.current_job().id)
 	run.session.test()
+	run.session.deck = run.deck
 	run.finish_job()
 
 
@@ -227,7 +230,7 @@ func _coupon_run() -> RunState:
 	return RunState.new(balance, 99, Catalog.jobs("res://tests/fixtures/jobs/"), [], pool)
 
 
-func test_shop_coupons_name_an_unlocked_gate() -> void:
+func test_shop_coupons_name_a_gate() -> void:
 	var run := _coupon_run()
 	_play_reference(run)
 	run.money = 1000
@@ -236,7 +239,6 @@ func test_shop_coupons_name_an_unlocked_gate() -> void:
 			var def := PartLibrary.get_def(c.part_id)
 			assert_not_null(def)
 			assert_eq(def.category, "logic")
-			assert_lte(def.unlock_tier, run.tier, "no XOR coupons in tier 1")
 			assert_string_contains(c.display_name, c.part_id.to_upper())
 		run.reroll_shop()
 
@@ -277,3 +279,204 @@ func test_penny_pincher_blocks_test_over_limit() -> void:
 	R.pad(s.editor, "nand", 2)
 	assert_true(s.over_part_limit())
 	assert_false(s.can_test())
+
+# --- Parts deck ----------------------------------------------------------------
+
+func test_new_run_deals_a_hand_from_the_start_deck() -> void:
+	var run := _run()
+	assert_eq(run.deck.size(), balance.logic_start_deck.size())
+	assert_eq(run.deck.hand.size(), balance.hand_size)
+	for id: String in run.deck.hand:
+		assert_true(balance.logic_start_deck.has(id))
+	run.start(3, "analog")
+	assert_eq(run.deck.size(), balance.analog_start_deck.size())
+	assert_true(run.deck.hand.has("resistor"))
+
+
+func test_session_limits_parts_to_the_hand() -> void:
+	var run := _run()
+	run.accept(0)
+	var def := PartLibrary.get_def(run.deck.hand[0])
+	var held := run.deck.hand_count(def.id)
+	for i in held:
+		assert_not_null(run.session.editor.place_part(def, Vector2i(40, 6 * i)))
+	assert_null(run.session.editor.place_part(def, Vector2i(60, 0)), "no card left")
+
+
+## Places one hand card on the canvas, fails the job and moves on.
+func _use_one_card_and_finish(run: RunState, id: String) -> void:
+	assert_not_null(run.session.editor.place_part(PartLibrary.get_def(id), Vector2i(40, 40)))
+	run.session.state = JobSession.State.FAILED
+	run.finish_job()
+
+
+func test_used_parts_are_replaced_after_a_job() -> void:
+	var run := _run()
+	run.accept(0)
+	var id := run.deck.hand[0]
+	var before := run.deck.draw_pile.size()
+	_use_one_card_and_finish(run, id)
+	assert_eq(run.phase, RunState.Phase.SHOP)
+	assert_eq(run.deck.discard_pile.size(), 1, "the used card is discarded")
+	assert_eq(run.deck.discard_pile[0], id)
+	assert_eq(run.deck.hand.size(), balance.hand_size, "and a new one drawn")
+	assert_eq(run.deck.draw_pile.size(), before - 1)
+
+
+func test_resistor_tin_keeps_used_resistors_in_hand() -> void:
+	var run := RunState.new(balance, 3, [], [], [], "analog")
+	run.gadgets.append((load("res://data/gadgets/resistor_tin.tres") as GadgetDef).instantiate())
+	run.accept(0)
+	var resistors := run.deck.hand_count("resistor")
+	_use_one_card_and_finish(run, "resistor")
+	assert_eq(run.deck.hand_count("resistor"), resistors)
+	assert_true(run.deck.discard_pile.is_empty())
+
+
+func test_discard_swaps_a_card_for_a_draw() -> void:
+	var run := _run()
+	assert_false(run.discard_card(run.deck.hand[0]), "only during a job")
+	run.accept(0)
+	var id := run.deck.hand[0]
+	assert_true(run.discard_card(id))
+	assert_eq(run.deck.hand.size(), balance.hand_size)
+	assert_eq(run.deck.discard_pile.size(), 1)
+	assert_eq(run.session.discards_left, balance.discards_per_job - 1)
+	run.session.discards_left = 0
+	assert_false(run.discard_card(run.deck.hand[0]), "no swaps left")
+
+
+func test_cannot_discard_a_card_on_the_canvas() -> void:
+	var run := _run()
+	run.accept(0)
+	var def := PartLibrary.get_def(run.deck.hand[0])
+	for i in run.deck.hand_count(def.id):
+		run.session.editor.place_part(def, Vector2i(40, 6 * i))
+	assert_false(run.can_discard(def.id))
+
+
+func test_buy_part_card_adds_it_to_the_inventory() -> void:
+	var run := _run()
+	_play_reference(run)
+	run.money = 50
+	# Every part of the mode is for sale (no labels such as ground).
+	var ids: Array = run.shop_parts.map(func(d: PartDef) -> String: return d.id)
+	var mode_parts: Array = RunState.drawer_parts("logic").filter(func(d: PartDef) -> bool: return not d.is_label()) \
+		.map(func(d: PartDef) -> String: return d.id)
+	assert_eq(ids, mode_parts)
+	var def := run.shop_parts[0]
+	var cards := run.deck.size()
+	assert_true(run.buy_part(0))
+	assert_eq(run.money, 50 - def.price)
+	assert_eq(run.deck.size(), cards + 1)
+	assert_eq(run.deck.count(def.id), balance.logic_start_deck.count(def.id) + 1)
+	assert_true(run.buy_part(0), "parts never sell out")
+	assert_eq(run.deck.count(def.id), balance.logic_start_deck.count(def.id) + 2)
+	run.money = 0
+	assert_false(run.buy_part(0), "but they cost money")
+
+
+func test_hand_covers_reference_build() -> void:
+	var run := _run()
+	var job := JobDef.new()
+	job.reference_parts = PackedStringArray(["and", "and"])
+	run.deck.hand.assign(["and", "or"])
+	assert_false(run.hand_covers(job))
+	run.deck.hand.append("and")
+	assert_true(run.hand_covers(job))
+
+
+func test_missing_parts_lists_what_the_hand_is_short_of() -> void:
+	var run := _run()
+	var job := JobDef.new()
+	job.reference_parts = PackedStringArray(["xor", "and", "and", "not"])
+	run.deck.hand.assign(["and", "or"])
+	assert_eq(run.missing_parts(job), {"and": 1, "not": 1, "xor": 1})
+	run.deck.hand.assign(["and", "and", "not", "xor"])
+	assert_true(run.missing_parts(job).is_empty())
+
+
+# --- Gadget rarity odds -----------------------------------------------------------
+
+func _rare_share(level: int) -> float:
+	var run := _run(77)
+	run.money = 100000
+	run._open_shop()
+	run.shop_luck = level
+	var rare := 0
+	var seen := 0
+	for i in 400:
+		run._stock_shop()
+		for d: GadgetDef in run.shop_gadgets:
+			seen += 1
+			if d.rarity != "common":
+				rare += 1
+	return float(rare) / seen
+
+
+func test_harder_jobs_give_better_gadget_odds() -> void:
+	for lvl in range(2, 6):
+		var lo := balance.gadget_odds(lvl - 1)
+		var hi := balance.gadget_odds(lvl)
+		assert_gte(int(hi["rare"]), int(lo["rare"]), "rare odds never drop at level %d" % lvl)
+		assert_lte(int(hi["common"]), int(lo["common"]), "common odds never rise at level %d" % lvl)
+	assert_gt(_rare_share(5), _rare_share(1) + 0.05, "an EXPERT job stocks more uncommon/rare Gadgets")
+
+
+func test_shop_luck_follows_the_completed_job() -> void:
+	var run := _run()
+	var lvl := run.board[0].get_difficulty(balance)
+	_play_reference(run)
+	assert_eq(run.phase, RunState.Phase.SHOP)
+	assert_eq(run.shop_luck, lvl)
+
+
+func test_shop_offers_stay_distinct_with_odds() -> void:
+	var run := _run(5)
+	run._open_shop()
+	run.shop_luck = 5
+	for i in 50:
+		run._stock_shop()
+		var ids := run.shop_gadgets.map(func(d: GadgetDef) -> String: return d.id)
+		assert_eq(ids.size(), mini(balance.shop_gadget_offers, run._gadget_pool.size()))
+		assert_eq(ids.size(), _id_set(ids).size(), "no Gadget offered twice: %s" % [ids])
+
+
+func _id_set(arr: Array) -> Dictionary:
+	var d := {}
+	for x: Variant in arr:
+		d[x] = true
+	return d
+
+
+func test_parts_can_be_bought_from_the_job_board() -> void:
+	var run := _run()
+	assert_eq(run.phase, RunState.Phase.BOARD)
+	assert_false(run.shop_parts.is_empty(), "for sale from the first board")
+	run.money = 20
+	var def := run.shop_parts[0]
+	var have := run.deck.count(def.id)
+	assert_true(run.buy_part(0))
+	assert_eq(run.deck.count(def.id), have + 1)
+	assert_true(run.accept(0))
+	assert_false(run.buy_part(0), "not during a job")
+
+
+func test_buying_what_a_job_needs_covers_it() -> void:
+	# Find a board job the starting hand is short for, then buy exactly what it NEEDS.
+	for seed in range(1, 40):
+		var run := RunState.new(balance, seed, [], [], [], "timing")
+		for job: JobDef in run.board:
+			var missing := run.missing_parts(job)
+			if missing.is_empty():
+				continue
+			run.money = 100
+			var hand := run.deck.hand.size()
+			for id: String in missing:
+				var k := run.shop_parts.find_custom(func(d: PartDef) -> bool: return d.id == id)
+				for n in int(missing[id]):
+					assert_true(run.buy_part(k))
+			assert_true(run.missing_parts(job).is_empty(), "bought parts are in hand at once")
+			assert_gt(run.deck.hand.size(), hand)
+			return
+	fail_test("no board job was short of parts")

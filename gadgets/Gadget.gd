@@ -24,8 +24,9 @@ func on_job_start(_run_state: Variant) -> void:
 	pass
 
 
-func modify_part_cost(_part_def: PartDef, cost: int) -> int:
-	return cost
+## True: a used part of this type goes back to the hand instead of the discard pile.
+func keeps_part(_part_def: PartDef) -> bool:
+	return false
 
 
 func on_part_scored(_ctx: ScoreContext, _part: PlacedPart) -> void:

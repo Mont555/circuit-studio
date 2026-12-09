@@ -1,6 +1,7 @@
 extends Gadget
-## Grandpa's Resistor Tin: one part type (params.part) costs nothing to place.
+## Grandpa's Resistor Tin: used parts of one type (params.part) go back into the
+## hand after a job instead of the discard pile.
 
 
-func modify_part_cost(part_def: PartDef, cost: int) -> int:
-	return 0 if part_def.id == str(param("part", "resistor")) else cost
+func keeps_part(part_def: PartDef) -> bool:
+	return part_def.id == str(param("part", "resistor"))

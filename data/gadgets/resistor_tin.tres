@@ -9,8 +9,8 @@ id = "resistor_tin"
 display_name = "Grandpa's Resistor Tin"
 rarity = "uncommon"
 price = 6
-description = "Resistors cost $0"
-modes = PackedStringArray("analog")
+description = "Used resistors go back into your hand"
+modes = PackedStringArray("analog", "timing")
 params = {
 "part": "resistor"
 }

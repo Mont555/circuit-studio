@@ -58,7 +58,7 @@ func show_items(gadgets: Array[Gadget], gadget_slots: int, consumables: Array[Co
 			b.custom_minimum_size = Vector2(CONSUMABLE_W, SLOT_H)
 			b.text = consumables[i].display_name.to_upper()
 			b.add_theme_font_size_override("font_size", 6)
-			b.tooltip_text = "%s\n%s\nClick to use." % [consumables[i].display_name, consumables[i].description]
+			b.tooltip_text = "%s\n%s\nClick to use it now (it's used up)." % [consumables[i].display_name, consumables[i].description]
 			b.disabled = i >= usable.size() or not usable[i]
 			CgiTheme.apply_candy(b, Color("ffb34a"), Color("a0400a"))
 			b.pressed.connect(func() -> void: consumable_pressed.emit(i))
