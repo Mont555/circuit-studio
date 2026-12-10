@@ -1,0 +1,61 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_digital_5"
+title = "Lap light"
+client_text = "Flip the lap light Y on every tick of the clock CLK: off, on, off, on..."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "CLK",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(22, 0)
+}])
+spec_type = "sequence"
+spec = {
+"clock": "CLK",
+"inputs": [],
+"outputs": ["Y"],
+"rows": [[0], [1], [0], [1], [0], [1]]
+}
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("dff")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "digital_5"
+mode = "digital"
+order = 5
+title = "Flip-flops remember"
+summary = "Sequence jobs tick a clock. A D flip-flop holds a bit from one tick to the next."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "A sequence job runs tick by tick: each row of the SPEC is one tick of the clock CLK. Gates alone can't do this: the same inputs must give different outputs, so the circuit has to remember."
+}, {
+"goal": {"kind": "place", "part": "dff", "count": 1},
+"highlight": "drawer:dff",
+"text": "Stamp a D flip-flop (D-FF). On each rising edge of its CLK pin it copies D into Q. /Q is always the opposite of Q. It starts with Q = 0."
+}, {
+"goal": {"kind": "connect", "a": {"part": "input", "label": "CLK", "pin": 0}, "b": {"part": "dff", "pin": 1}},
+"highlight": "pin:input:CLK:0",
+"text": "Wire the clock CLK to the flip-flop's CLK pin (its lower left pin)."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Now the trick: wire /Q (lower right) back round to D (upper left). Each tick Q takes the opposite of itself, so it toggles. Then wire Q (upper right) to Y."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. A chain of these, each /Q into the next one's CLK, divides a clock by 2, 4, 8..."
+}])

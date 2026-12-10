@@ -1,0 +1,57 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_digital_6"
+title = "Every fourth lap"
+client_text = "Light the bonus lamp Y on every fourth tick of CLK."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "CLK",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(18, 7)
+}])
+spec_type = "sequence"
+spec = {
+"clock": "CLK",
+"inputs": [],
+"outputs": ["Y"],
+"rows": [[0], [0], [0], [1], [0], [0], [0], [1]]
+}
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("counter")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "digital_6"
+mode = "digital"
+order = 6
+title = "Counting ticks"
+summary = "The 4-step counter lights one output per tick, round and round."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "place", "part": "counter", "count": 1},
+"highlight": "drawer:counter",
+"text": "The COUNTER chip has one clock input and four outputs Q0-Q3. Exactly one is on at a time: Q0 at power-on, then each rising clock edge moves it to the next, and after Q3 back to Q0. Stamp one."
+}, {
+"goal": {"kind": "connect", "a": {"part": "input", "label": "CLK", "pin": 0}, "b": {"part": "counter", "pin": 0}},
+"highlight": "pin:input:CLK:0",
+"text": "Wire CLK to the counter's clock pin (on its left)."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Y wants a 1 on ticks 4 and 8: that's when Q3 (the bottom output) is on. Wire Q3 to Y. The other outputs can stay unwired."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. Gates on the counter's outputs make any repeating pattern: OR two of them, NOT one..."
+}])

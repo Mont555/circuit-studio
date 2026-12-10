@@ -1,0 +1,88 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_5"
+title = "Call button light"
+client_text = "The signal SIG can't drive my button light on its own. Switch it with a transistor: off at 0V, lit at 5V."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "9V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 9.0
+}, {
+"label": "SIG",
+"part": "signal",
+"pos": Vector2i(4, 12),
+"value": 5.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(12, 2)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{
+"kind": "led",
+"led": "LED",
+"level": 0,
+"max": 0.0005,
+"min": 0.0,
+"off": true
+}, {
+"kind": "led",
+"led": "LED",
+"level": 1,
+"max": 0.0145,
+"min": 0.0085
+}],
+"signal": {
+"label": "SIG",
+"levels": [0.0, 5.0]
+},
+"supply": 9.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("npn", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_5"
+mode = "analog"
+order = 5
+title = "Transistor switch"
+summary = "An NPN transistor lets a weak signal switch a bigger current."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "pin:signal:SIG:0",
+"text": "SIG is a signal source: the SPEC checks the circuit at each of its levels (0V and 5V here). It has a resistance of its own, so it can only give a trickle of current."
+}, {
+"goal": {"kind": "place", "part": "npn", "count": 1},
+"highlight": "drawer:npn",
+"text": "An NPN transistor is a switch worked by current: a small current into its base B (left) lets a much bigger one flow from its collector C (top) to its emitter E (bottom). Stamp one."
+}, {
+"goal": {"kind": "place", "part": "resistor", "count": 1},
+"highlight": "drawer:resistor",
+"text": "The LED still needs its resistor: stamp one."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire battery + through the resistor to the LED's A, the LED's K to the transistor's C, its E to ground (GND, G), and SIG to its base B. The transistor sits on the LED's ground side and switches it."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Set the resistor so the lit current lands in the window. The spec shows both levels: dark at 0V, lit at 5V."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. Careful: a transistor burns past its current limit, and past 40V across it."
+}])

@@ -1,0 +1,87 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_6"
+title = "Night sensor"
+client_text = "My light sensor SIG has to flip OUT cleanly: 0V when SIG is low, 5V when it's high."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "5V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 5.0
+}, {
+"label": "SIG",
+"part": "signal",
+"pos": Vector2i(4, 12),
+"value": 3.5
+}, {
+"label": "OUT",
+"part": "probe",
+"pos": Vector2i(22, 5)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{
+"kind": "voltage",
+"level": 0,
+"probe": "OUT",
+"target": 0.0,
+"tol": 0.5
+}, {
+"kind": "voltage",
+"level": 1,
+"probe": "OUT",
+"target": 5.0,
+"tol": 0.5
+}],
+"signal": {
+"label": "SIG",
+"levels": [1.5, 3.5]
+},
+"supply": 5.0
+}
+base_chips = 50
+base_mult = 3
+par_parts = 3
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("opamp", "resistor", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_6"
+mode = "analog"
+order = 6
+title = "Op-amp comparator"
+summary = "An op-amp compares two voltages and slams its output to the winner's side."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "An op-amp has two inputs, + and -, and one output. Left alone it swings its output as far as it can: up to the battery when + is higher than -, down to 0V when - is higher. That's a comparator."
+}, {
+"goal": {"kind": "place", "part": "opamp", "count": 1},
+"highlight": "drawer:opamp",
+"text": "Stamp an op-amp (OPAMP)."
+}, {
+"goal": {"kind": "place", "part": "resistor", "count": 2},
+"highlight": "drawer:resistor",
+"text": "The line to compare against: SIG swings between 1.5V and 3.5V, so halfway, 2.5V, splits it. Two equal resistors from + to - make 2.5V. Stamp them."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire the divider (battery +, resistor, resistor, ground), SIG to the op-amp's + (top input), the divider's middle to its - (bottom input), and its output to OUT."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Check both rows: OUT near 0V at SIG's low level and near 5V at its high one. If they're the wrong way round, swap the two inputs."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. With resistors feeding the output back to - instead, an op-amp amplifies: gain = 1 + Rfeedback / Rground. It only gives 20 mA, so big loads need a transistor after it."
+}])

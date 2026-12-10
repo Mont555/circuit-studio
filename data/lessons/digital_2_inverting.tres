@@ -1,0 +1,70 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_digital_2"
+title = "Vault lock"
+client_text = "The vault opens when the key A is turned and the alarm B is OFF."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 6)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(16, 1)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A", "B"],
+"outputs": ["Y"],
+"rows": [[0, 0, 0], [0, 1, 0], [1, 0, 1], [1, 1, 0]]
+}
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("not", "and")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "digital_2"
+mode = "digital"
+order = 2
+title = "Gates in a chain"
+summary = "Flip a signal with NOT and feed it into another gate. Then, how a run works."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "Y must be 1 only for A = 1, B = 0. No single gate does that, but \"A and NOT B\" does: a NOT gate turns B upside down before it reaches an AND."
+}, {
+"goal": {"kind": "place", "part": "not", "count": 1},
+"highlight": "drawer:not",
+"text": "Stamp a NOT gate from the drawer, near switch B."
+}, {
+"goal": {"kind": "place", "part": "and", "count": 1},
+"highlight": "drawer:and",
+"text": "Now an AND gate, between the switches and the light."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Wire it yourself (W): B into the NOT, the NOT's output into one AND input, A into the other, and the AND's output to Y. A wire can start or end on another wire to branch. Watch the SPEC rows turn green."
+}, {
+"goal": {"kind": "next"},
+"text": "That's a run in a nutshell: pick a job from the board, build it, TEST. Parts come from your inventory: a hand of part cards at the bottom (greyed parts aren't in hand). The money pays fees and buys Gadgets and parts in the shop between jobs."
+}, {
+"goal": {"kind": "next"},
+"text": "Every tier ends with a boss job with a twist, like Penny Pincher's part limit. Fail a boss and the run is over; beat the last boss and you win, which unlocks the next workshop."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST to deliver the vault lock."
+}])

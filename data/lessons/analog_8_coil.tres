@@ -1,0 +1,85 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_8"
+title = "Door latch"
+client_text = "Pull my door latch in while the signal SIG is on, and let go after."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "12V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 12.0
+}, {
+"label": "SIG",
+"part": "signal",
+"pos": Vector2i(4, 12),
+"value": 5.0
+}])
+spec_type = "waveform"
+spec = {
+"checks": [{
+"kind": "coil",
+"max": 0.0315,
+"min": 0.0195,
+"off_max": 0.0005,
+"t_off": 1.2,
+"t_on": 0.3
+}],
+"dt": 0.0025,
+"duration": 2.0,
+"signal": {
+"label": "SIG",
+"levels": [0.0, 5.0],
+"pulse": [0.3, 1.2]
+},
+"supply": 12.0
+}
+base_chips = 30
+base_mult = 2
+par_parts = 4
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("npn", "inductor", "diode", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_8"
+mode = "analog"
+order = 8
+title = "Coils and flyback diodes"
+summary = "Switch a coil with a transistor, and catch its kick with a diode."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "A coil (an inductor: latches, relays, motors) pulls when current flows through it. SIG pulses on from 0.3s to 1.2s; the coil's current must sit in the window while it's on and drop to nothing after."
+}, {
+"goal": {"kind": "place", "part": "inductor", "count": 1},
+"highlight": "drawer:inductor",
+"text": "Stamp a COIL."
+}, {
+"goal": {"kind": "place", "part": "npn", "count": 1},
+"highlight": "drawer:npn",
+"text": "SIG can't drive it, so a transistor switches it: stamp an NPN."
+}, {
+"goal": {"kind": "place", "part": "diode", "count": 1},
+"highlight": "drawer:diode",
+"text": "Here's the catch: a coil fights any change in its current. Switched off, it kicks back with a huge voltage spike that burns the transistor. A diode across the coil, pointing back up at +, gives that current somewhere to go. Stamp a DIODE."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire: battery + through a resistor to the coil, the coil's other end to the transistor's C, E to ground, SIG to B. Then the diode across the coil: its K (striped end) on the + side, its A on the transistor side."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Set the coil and resistor (try 0.1H and 470 ohms) so the current lands in the window. Leave the diode out and a TEST burns the transistor: in a run that part is gone for good."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

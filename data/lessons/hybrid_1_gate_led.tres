@@ -1,0 +1,108 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_hybrid_1"
+title = "Two-key light"
+client_text = "Light the LED when both keys A and B are on, and only then."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "9V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 9.0
+}, {
+"label": "A",
+"part": "signal",
+"pos": Vector2i(3, 10),
+"value": 9.0
+}, {
+"label": "B",
+"part": "signal",
+"pos": Vector2i(3, 16),
+"value": 9.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(24, 4)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{
+"kind": "led",
+"led": "LED",
+"level": 0,
+"max": 0.0005,
+"min": 0.0,
+"off": true
+}, {
+"kind": "led",
+"led": "LED",
+"level": 1,
+"max": 0.0005,
+"min": 0.0,
+"off": true
+}, {
+"kind": "led",
+"led": "LED",
+"level": 2,
+"max": 0.0005,
+"min": 0.0,
+"off": true
+}, {
+"kind": "led",
+"led": "LED",
+"level": 3,
+"max": 0.018,
+"min": 0.012
+}],
+"logic": {
+"analog": [],
+"inputs": ["A", "B"],
+"rows": [[0.0, 0.0], [0.0, 9.0], [9.0, 0.0], [9.0, 9.0]]
+},
+"supply": 9.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("and", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "hybrid_1"
+mode = "hybrid"
+order = 1
+title = "Gates drive LEDs"
+summary = "A gate's output is a real voltage: give its LED a resistor."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "In Hybrid, gates run off the battery: an output is 9V for 1 and 0V for 0. The SPEC steps through every A, B setting and wants the LED dark in some rows and lit in a current window in others."
+}, {
+"goal": {"kind": "place", "part": "and", "count": 1},
+"highlight": "drawer:and",
+"text": "Lit only when A and B are both on: stamp an AND gate."
+}, {
+"goal": {"kind": "place", "part": "resistor", "count": 1},
+"highlight": "drawer:resistor",
+"text": "A gate gives 25 mA at most before it burns, so the LED needs a resistor. Stamp one."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire A and B into the gate, the gate's output through the resistor to the LED's A, and the LED's K to battery - (or GND). A gate on the canvas takes its power from battery + by itself."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Now pick the resistor's value (PTR, click the selected resistor). The canvas plays each row in turn so you can watch the LED switch."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

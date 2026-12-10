@@ -126,6 +126,11 @@ func is_open() -> bool:
 	return visible
 
 
+## The editor box on screen (the tutorial frames it).
+func box_rect() -> Rect2:
+	return _box.get_global_rect() if visible else Rect2()
+
+
 func text() -> String:
 	return _code.text
 

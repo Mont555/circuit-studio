@@ -20,6 +20,9 @@ var best_score: int = 0
 var gadgets: Array = []
 ## The run's parts deck; null = unlimited parts.
 var deck: PartDeck
+## Parts never placeable whatever the deck says (a lesson, with no deck, blocks the
+## parts only jobs supply: RunState.JOB_SUPPLIED_PARTS).
+var blocked_parts: Array[String] = []
 ## Discards left this job (swap a card in hand for a fresh draw).
 var discards_left: int = 0
 ## Tests that used up a try (Rewire makes a test free).
@@ -79,6 +82,8 @@ func placed_of(id: String) -> int:
 ## Copies of `def` that can still be placed: hand cards minus placed ones.
 ## -1 = unlimited (labels, or no deck).
 func available(def: PartDef) -> int:
+	if blocked_parts.has(def.id):
+		return 0
 	if deck == null or def.is_label():
 		return -1
 	return deck.hand_count(def.id) - placed_of(def.id)

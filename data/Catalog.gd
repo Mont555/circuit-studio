@@ -6,6 +6,7 @@ extends RefCounted
 
 const GADGETS_DIR := "res://data/gadgets/"
 const CONSUMABLES_DIR := "res://data/consumables/"
+const LESSONS_DIR := "res://data/lessons/"
 
 static var _cache: Dictionary = {}  # dir -> Array[Resource]
 
@@ -40,6 +41,21 @@ static func consumables() -> Array[ConsumableDef]:
 		if r is ConsumableDef:
 			out.append(r as ConsumableDef)
 	out.sort_custom(func(a: ConsumableDef, b: ConsumableDef) -> bool: return a.id < b.id)
+	return out
+
+
+## Tutorial lessons, by workshop (RunState.MODES order), then their `order`.
+static func lessons() -> Array[LessonDef]:
+	var out: Array[LessonDef] = []
+	for r: Resource in _load(LESSONS_DIR):
+		if r is LessonDef:
+			out.append(r as LessonDef)
+	out.sort_custom(func(a: LessonDef, b: LessonDef) -> bool:
+		var ma := RunState.MODES.find(a.mode)
+		var mb := RunState.MODES.find(b.mode)
+		if ma != mb:
+			return ma < mb
+		return a.order < b.order)
 	return out
 
 

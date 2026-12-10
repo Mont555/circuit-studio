@@ -1,0 +1,72 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_digital_4"
+title = "Signal meter"
+client_text = "Show the level set by switches A and B on my bar graph: one bar at the lowest level, all four at the highest."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 6)
+}, {
+"label": "",
+"part": "bar_graph",
+"pos": Vector2i(22, 0)
+}])
+spec_type = "truth_table"
+spec = {
+"display": {
+"part": "bar_graph",
+"show": []
+},
+"inputs": ["A", "B"],
+"outputs": ["1", "2", "3", "4"],
+"rows": [[0, 0, 1, 0, 0, 0], [0, 1, 1, 1, 0, 0], [1, 0, 1, 1, 1, 0], [1, 1, 1, 1, 1, 1]]
+}
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("or", "and")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "digital_4"
+mode = "digital"
+order = 4
+title = "Bar graph and +5V"
+summary = "Drive a display: one gate per bar, a straight wire for some, +5V for a bar that's always lit."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "part:bar_graph",
+"text": "Displays are job parts with a pin per segment: each pin is one column of the truth table. Bar 1 (top pin) is lit in every row, bar 2 when A or B, bar 3 when A, bar 4 only when A and B."
+}, {
+"goal": {"kind": "place", "part": "rail_5v", "count": 1},
+"highlight": "tool:rail",
+"text": "A bar that's always lit needs a constant 1. The +5V button (H) stamps one, free: put it on bar 1's pin, or wire it there."
+}, {
+"goal": {"kind": "place", "part": "or", "count": 1},
+"highlight": "drawer:or",
+"text": "Bar 2 is A OR B: stamp an OR gate."
+}, {
+"goal": {"kind": "place", "part": "and", "count": 1},
+"highlight": "drawer:and",
+"text": "Bar 4 is A AND B: stamp an AND gate."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Wire A and B into both gates, OR to bar 2, AND to bar 4. Bar 3 is just A: a plain wire from A, no gate needed. The canvas steps the display through each row as you go."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. (A segment that's never lit can stay unwired: it's just dark.)"
+}])

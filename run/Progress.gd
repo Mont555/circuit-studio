@@ -53,6 +53,21 @@ static func record_win(mode: String) -> Array[String]:
 	return out
 
 
+## Tutorial lessons finished (lesson id), kept like the wins.
+static func lesson_done(id: String) -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(_path) != OK:
+		return false
+	return bool(cfg.get_value("lessons", id, false))
+
+
+static func record_lesson(id: String) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(_path)
+	cfg.set_value("lessons", id, true)
+	cfg.save(_path)
+
+
 ## Tests: use another file.
 static func use_path(path: String) -> void:
 	_path = path

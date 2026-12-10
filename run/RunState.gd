@@ -54,6 +54,8 @@ var job_in_tier: int = 0
 ## "broke" (no affordable job), "boss" (failed a boss job) or "burnt" (a part burnt
 ## out and the inventory has no spare to rebuild with) when LOST.
 var lose_reason: String = ""
+## The tutorial lesson being played (start_lesson), or null in a run.
+var lesson: LessonDef
 
 var gadgets: Array[Gadget] = []
 var consumables: Array[ConsumableDef] = []
@@ -131,6 +133,9 @@ static func new_generator(p_mode: String, p_balance: BalanceDef, p_rng: RandomNu
 func start(seed: int = 0, p_mode: String = "") -> void:
 	if p_mode != "":
 		mode = p_mode
+	lesson = null
+	session.deck = deck
+	session.blocked_parts.clear()
 	if _generator == null or _generator_mode != mode:
 		_generator_mode = mode
 		_generator = new_generator(mode, balance, rng)
@@ -161,6 +166,30 @@ func start(seed: int = 0, p_mode: String = "") -> void:
 	_done_ids.clear()
 	_generator.reset()
 	_open_board()
+
+
+## A tutorial lesson instead of a run: its job opens at once in the lesson's mode,
+## with every part of the mode free and unlimited (no deck), no Gadgets and no fee
+## (the lesson's job sets fee 0). The Workbench takes it back to the lesson list at
+## the end: finish_job does nothing in a lesson.
+func start_lesson(p_lesson: LessonDef) -> bool:
+	mode = p_lesson.mode
+	lesson = p_lesson
+	tier = 1
+	job_in_tier = 0
+	lose_reason = ""
+	gadgets.clear()
+	consumables.clear()
+	part_bonus.clear()
+	session.gadgets = gadgets
+	session.part_bonus = part_bonus
+	session.money = balance.start_money
+	session.deck = null
+	session.blocked_parts.assign(JOB_SUPPLIED_PARTS)
+	if not session.start(p_lesson.job):
+		return false
+	phase = Phase.JOB
+	return true
 
 
 func is_over() -> bool:
@@ -345,7 +374,7 @@ func after_test() -> void:
 
 ## Call once the session is COMPLETE or FAILED: wins, loses, or moves on to the shop.
 func finish_job() -> void:
-	if phase != Phase.JOB or not session.is_over():
+	if phase != Phase.JOB or not session.is_over() or lesson != null:
 		return
 	var job := session.job
 	var completed := session.state == JobSession.State.COMPLETE

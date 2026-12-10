@@ -1,0 +1,63 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_3"
+title = "Bias knob"
+client_text = "Same sensor, but this time I want a knob: about 1.6V at OUT from the 5V battery."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "5V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 5.0
+}, {
+"label": "OUT",
+"part": "probe",
+"pos": Vector2i(22, 5)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{
+"kind": "voltage",
+"probe": "OUT",
+"target": 1.6,
+"tol": 0.3
+}],
+"supply": 5.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("pot")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_3"
+mode = "analog"
+order = 3
+title = "Potentiometer"
+summary = "One pot is a whole divider: a track with a sliding wiper."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "place", "part": "pot", "count": 1},
+"highlight": "drawer:pot",
+"text": "A potentiometer (POT) is a 5k resistor track, A to B, with a wiper W that slides along it. With A and B across the battery, W gives any voltage between them: a divider in one part. Stamp one."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire A (left) to battery +, B (right) to battery - (or a GND symbol, G), and the wiper W (bottom middle) to OUT."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Now turn the knob: with PTR, click the selected pot to slide the wiper along (right-click goes back). Watch OUT's NOW reading."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. One pot instead of two resistors beats par: a pot can also stand in for an LED's resistor, wired A to W."
+}])

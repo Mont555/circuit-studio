@@ -49,6 +49,13 @@ var _testing := false
 var _tool_buttons: Dictionary = {}  # StringName -> Button
 var _probe_button: Button
 var _mode_panel: ModePanel
+## Tutorial: the lesson list, the step box over the canvas, and the running lesson's
+## steps (run.lesson is the lesson; null in a run).
+var _lesson_panel: LessonPanel
+var _tutorial_panel: TutorialPanel
+var _tutorial: Tutorial
+## The live spec check of the circuit on the canvas passes (set by _on_editor_changed).
+var _live_passed := false
 var _drawer_buttons: Dictionary = {}  # PartDef -> Button
 var _undo_button: Button
 var _redo_button: Button
@@ -145,6 +152,8 @@ func _ready() -> void:
 
 ## Mode select (Logic / Analog) before a run.
 func _choose_mode() -> void:
+	_end_lesson()
+	_lesson_panel.close()
 	_disarm_quit()
 	_modes_button.visible = false
 	_money_label.visible = false
@@ -168,8 +177,11 @@ func _choose_mode() -> void:
 
 ## New run in `mode`: starting money, empty rack, tier 1 job board.
 func _start_run(mode: String) -> void:
+	_end_lesson()
 	_mode_panel.close()
 	run.start(0, mode)
+	_modes_button.text = "WORKSHOPS"
+	_modes_button.tooltip_text = "Back to the workshop select (quits this run)"
 	_unrevealed = 0
 	_result.close()
 	_modes_button.visible = true
@@ -185,6 +197,121 @@ func _start_run(mode: String) -> void:
 	canvas.set_blueprint(false)
 	_set_money(session.money, false)
 	_enter_phase()
+
+
+# --- Tutorial ----------------------------------------------------------------------
+
+## The lesson list (TUTORIAL card on the workshop select, or the end of a lesson).
+func _open_lessons() -> void:
+	_choose_mode()
+	_mode_panel.close()
+	_title_label.text = "Tutorial"
+	_clear_job_card("Pick a lesson. Each one walks you through a real job, step by step.")
+	_tally.show_message("Lessons are free: every part of the workshop, no fee, no deck.")
+	_lesson_panel.open()
+
+
+## Plays `lesson`: its job opens at once with the step box over the canvas.
+func _start_lesson(lesson: LessonDef) -> void:
+	_lesson_panel.close()
+	_mode_panel.close()
+	_result.close()
+	_unrevealed = 0
+	if not run.start_lesson(lesson):
+		return
+	_tutorial = Tutorial.new(lesson)
+	_modes_button.visible = true
+	_modes_button.text = "LESSONS"
+	_modes_button.tooltip_text = "Back to the lesson list"
+	_money_label.visible = true
+	_set_money(session.money, false)
+	_enter_phase()
+	_tutorial_update()
+
+
+## Leaves a lesson (to a run or a menu): the step box goes, the run takes its deck back.
+func _end_lesson() -> void:
+	_tutorial = null
+	if _tutorial_panel != null:
+		_tutorial_panel.close()
+	if run != null and run.lesson != null:
+		run.lesson = null
+		session.deck = run.deck
+		session.blocked_parts.clear()
+
+
+## Moves the lesson on past every goal met now and shows its step. Called after
+## each edit, tool change, code panel open/close, TEST and NEXT.
+func _tutorial_update(next: bool = false) -> void:
+	if _tutorial == null or _tutorial_panel == null or run.lesson == null:
+		return
+	var ui := {"tool": tool.get_tool_name() if tool != null else &"", "code_open": _code_panel.is_open(),
+		"next": next, "spec_passed": _live_passed}
+	if _tutorial.update(session, ui):
+		CgiSfx.play(self, "ding")
+		# A part the step points at in the drawer: scroll it into view.
+		var h := str(_tutorial.current().get("highlight", ""))
+		if h.begins_with("drawer:"):
+			var b := _drawer_button(h.trim_prefix("drawer:"))
+			if b != null:
+				_drawer_scroll.ensure_control_visible(b)
+	if session.is_over():
+		_tutorial_panel.close()  # the result screen takes over
+		return
+	_tutorial_panel.set_avoid(_code_panel.box_rect().position.x if _code_panel.is_open() else INF)
+	_tutorial_panel.show_step(run.lesson, _tutorial.step)
+
+
+func _drawer_button(id: String) -> Button:
+	for def: PartDef in _drawer_buttons:
+		if def.id == id:
+			return _drawer_buttons[def]
+	return null
+
+
+## Screen rect of what a lesson step points at (see LessonDef highlights); empty
+## Rect2 if it isn't on screen.
+func _tutorial_target(key: String) -> Rect2:
+	var bits := key.split(":")
+	match bits[0]:
+		"tool":
+			var tb: Button = {"gnd": _gnd_button, "rail": _rail_button}.get(bits[1], _tool_buttons.get(StringName(bits[1])))
+			return tb.get_global_rect() if tb != null and tb.is_visible_in_tree() else Rect2()
+		"drawer":
+			var db := _drawer_button(bits[1])
+			if db == null or not db.is_visible_in_tree():
+				return Rect2()
+			return db.get_global_rect().intersection(_drawer_panel.get_global_rect())
+		"test":
+			return _test_button.get_global_rect()
+		"spec":
+			return _card_scroll.get_global_rect()
+		"code":
+			return _code_panel.box_rect()
+		"pin", "part":
+			for part: PlacedPart in editor.schematic.parts:
+				if part.def.id != bits[1] or (bits.size() > 2 and bits[0] == "pin" and part.label != bits[2]):
+					continue
+				var r: Rect2
+				if bits[0] == "pin":
+					var p := _grid_to_screen(part.get_pin_position(int(bits[3]) if bits.size() > 3 else 0))
+					var half := Vector2.ONE * 6.0 * camera.zoom.x
+					r = Rect2(p - half, half * 2.0)
+				else:
+					var b := part.get_bounds()
+					var a := _grid_to_screen(b.position)
+					r = Rect2(a, _grid_to_screen(b.end) - a)
+				return r if _canvas_area.encloses(r) else Rect2()
+	return Rect2()
+
+
+func _grid_to_screen(g: Vector2i) -> Vector2:
+	return (SchematicCanvas.to_px(g) - camera.position) * camera.zoom.x + get_viewport_rect().size / 2.0
+
+
+func _on_tutorial_next() -> void:
+	if _tutorial_panel.waits_for_next():
+		_tutorial_update(true)
 
 
 ## Shows whatever RunState's phase needs: board, job, shop or the run-over screen.
@@ -274,6 +401,10 @@ func _open_job() -> void:
 	set_tool(&"pointer")
 	_on_editor_changed()
 	canvas.drop_all_in()
+	if run.lesson != null:
+		_title_label.text = "Tutorial  ·  %s" % run.lesson.title
+		_tally.show_message("Lesson: follow the steps in the box on the canvas.")
+		return
 	_tally.show_message("Fee paid: $%d. Draw the circuit, then press TEST." % job.get_fee(balance))
 
 
@@ -335,6 +466,13 @@ func _on_board_reroll() -> void:
 
 
 func _on_result_next() -> void:
+	if run.lesson != null:
+		# Done: back to the list. Out of tests: the lesson again from the start.
+		if session.state == JobSession.State.COMPLETE:
+			_open_lessons()
+		else:
+			_start_lesson(run.lesson)
+		return
 	run.finish_job()
 	_enter_phase()
 
@@ -429,6 +567,8 @@ func _refresh_drawer() -> void:
 		var left := session.available(def) if in_job else held
 		b.visible = offered.has(def) and (not in_job or session.job.allows_part(def))
 		b.modulate = Color(1, 1, 1, 0.4) if left == 0 else Color.WHITE
+		# No deck (a tutorial lesson): every part is free and unlimited.
+		var unlimited := left < 0 and not def.is_label()
 		# Lab Coupon parts: gold caption and the bonus in the tooltip.
 		var bonus := int(run.part_bonus.get(def.id, 0))
 		var caption := b.get_meta("caption") as Label
@@ -436,10 +576,12 @@ func _refresh_drawer() -> void:
 		var badge := b.get_meta("badge") as Label
 		badge.visible = bonus > 0
 		badge.text = "+%d" % bonus
-		caption.text = def.net_label if def.is_label() else "%s x%d" % [def.get_short_name(), maxi(left, 0)]
+		caption.text = def.net_label if def.is_label() else (def.get_short_name() if unlimited else "%s x%d" % [def.get_short_name(), maxi(left, 0)])
 		_fit_caption(caption, maxf(b.size.x, b.custom_minimum_size.x))
 		var tip := def.display_name
-		if not def.is_label():
+		if unlimited:
+			tip += "\nFree in lessons: place as many as you like"
+		elif not def.is_label():
 			tip += "\n%d in hand, %d left to place" % [held, maxi(left, 0)]
 			if held == 0 and owned.has(def.id):
 				tip += "\nIn your inventory but not in hand: swap a part to draw one"
@@ -455,7 +597,7 @@ func _refresh_drawer() -> void:
 ## Right-click a drawer card: discard one copy for a fresh draw from the deck.
 func _on_drawer_input(event: InputEvent, def: PartDef) -> void:
 	var mb := event as InputEventMouseButton
-	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_RIGHT or _locked():
+	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_RIGHT or _locked() or run.lesson != null:
 		return
 	if not run.discard_card(def.id):
 		CgiSfx.play(self, "tick")
@@ -491,6 +633,7 @@ func set_tool(tool_name: StringName) -> void:
 	if _gnd_button.button_pressed or _rail_button.button_pressed:
 		(_tool_buttons[&"stamp"] as Button).button_pressed = false
 	canvas.refresh()
+	_tutorial_update()
 
 
 func _pick_part(def: PartDef) -> void:
@@ -560,6 +703,10 @@ func _on_key(e: InputEventKey) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not e.pressed or e.echo or _locked():
+		return
+	if (e.keycode == KEY_ENTER or e.keycode == KEY_KP_ENTER) and _tutorial_panel.waits_for_next():
+		_on_tutorial_next()
+		get_viewport().set_input_as_handled()
 		return
 	var handled := true
 	if e.ctrl_pressed and e.keycode == KEY_Z:
@@ -670,6 +817,7 @@ func _on_editor_changed() -> void:
 	_status_label.text = "\n".join(lines)
 	if in_job:
 		var live := SpecChecker.check_job(session.job, editor.netlist)
+		_live_passed = live.passed
 		_spec_label.text = _format_spec(session.job, live, -1, _unwired_outputs)
 		_display_live = live if session.job.spec.has("display") or session.job.spec.has("logic") else null
 		if not (session.job.spec_type in ["truth_table", "sequence"]):
@@ -687,6 +835,7 @@ func _on_editor_changed() -> void:
 	_undo_button.disabled = not editor.can_undo()
 	_redo_button.disabled = not editor.can_redo()
 	canvas.refresh()
+	_tutorial_update()
 
 
 func _on_test_pressed() -> void:
@@ -712,6 +861,7 @@ func _on_test_pressed() -> void:
 	else:
 		CgiFx.banner(_banner, "FAIL", CgiFx.Metal.RUBY, center)
 		CgiFx.shake(camera)
+	_tutorial_update()
 
 
 ## After an analog test: sparks on a short, LEDs over their limit pop and go grey.
@@ -768,6 +918,13 @@ func _on_tally_finished() -> void:
 			names.append(PartLibrary.get_def(str(d["id"])).get_short_name())
 		_tally.show_message("Burnt out and destroyed: %s. A spare is in your hand: place it to test again." % ", ".join(names))
 	var job := session.job
+	if run.lesson != null:
+		if session.state == JobSession.State.COMPLETE:
+			Progress.record_lesson(run.lesson.id)
+			_result.show_complete(session.last_payout, "LESSONS")
+		elif session.state == JobSession.State.FAILED:
+			_result.show_failed(session.last_payout, "Out of tests. Have another go!", "TRY AGAIN")
+		return
 	if session.state == JobSession.State.COMPLETE:
 		var wins := job.is_boss and run.tier >= balance.win_tier
 		_result.show_complete(session.last_payout, "CONTINUE" if wins else "TO THE SHOP")
@@ -1038,11 +1195,22 @@ func _build_ui() -> void:
 	_mode_panel = ModePanel.new()
 	root.add_child(_mode_panel)
 	_mode_panel.mode_chosen.connect(_start_run)
+	_mode_panel.tutorial_chosen.connect(_open_lessons)
+	_lesson_panel = LessonPanel.new()
+	root.add_child(_lesson_panel)
+	_lesson_panel.lesson_chosen.connect(_start_lesson)
+	_lesson_panel.back_pressed.connect(_choose_mode)
 
 	_code_panel = CodePanel.new()
 	root.add_child(_code_panel)
 	_code_panel.closed.connect(_on_code_closed)
-	_overlays.assign([_code_panel, _board, _shop, _result, _mode_panel])
+	_overlays.assign([_code_panel, _board, _shop, _result, _mode_panel, _lesson_panel])
+	# The lesson's step box, over everything but the result screen it hides for.
+	_tutorial_panel = TutorialPanel.new()
+	_tutorial_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_tutorial_panel.target_rect = _tutorial_target
+	_tutorial_panel.next_pressed.connect(_on_tutorial_next)
+	root.add_child(_tutorial_panel)
 	_layout()
 	get_viewport().size_changed.connect(_on_window_resized)
 
@@ -1581,6 +1749,8 @@ func _layout() -> void:
 	for o: Control in _overlays:
 		o.position = _canvas_area.position
 		o.size = _canvas_area.size
+	if _tutorial_panel != null:
+		_tutorial_panel.set_area(_canvas_area)
 
 
 func _on_window_resized() -> void:
@@ -1628,6 +1798,9 @@ func _clear_job_card(client_text: String) -> void:
 ## WORKSHOPS: straight back to the mode select when no run is going, otherwise the
 ## first click asks ("QUIT RUN?") and a second within a few seconds quits.
 func _on_modes_pressed() -> void:
+	if run.lesson != null:
+		_open_lessons()
+		return
 	if run.is_over() or _quit_armed:
 		_choose_mode()
 		return
@@ -1674,6 +1847,7 @@ func _open_code(part_id: int) -> void:
 	if _code_panel.is_open():
 		_code_panel.close()
 	_code_panel.open(part_id, part.code if part.code.strip_edges() != "" else NEW_SKETCH)
+	_tutorial_update()
 
 
 func _on_code_closed(part_id: int, code: String) -> void:
@@ -1681,3 +1855,4 @@ func _on_code_closed(part_id: int, code: String) -> void:
 	if part != null:
 		editor.set_code(part, code)
 	canvas.refresh()
+	_tutorial_update()

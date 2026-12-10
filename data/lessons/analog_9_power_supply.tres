@@ -1,0 +1,88 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_9"
+title = "Mains radio"
+client_text = "Run my radio (the LOAD) off the mains instead of batteries: a steady 15.5V or so at OUT."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "MAINS",
+"part": "mains",
+"pos": Vector2i(0, 2),
+"value": 230.0
+}, {
+"label": "LOAD",
+"part": "resistor",
+"pos": Vector2i(12, 12),
+"value": 1000.0
+}, {
+"label": "OUT",
+"part": "probe",
+"pos": Vector2i(22, 5)
+}])
+spec_type = "waveform"
+spec = {
+"checks": [{
+"kind": "dc",
+"probe": "OUT",
+"ripple": 0.2,
+"t_from": 0.26,
+"target": 15.5,
+"tol": 0.8
+}],
+"dt": 0.001,
+"duration": 0.36,
+"mains": {
+"hz": 50.0,
+"volts": 230.0
+},
+"supply": 18.0
+}
+base_chips = 30
+base_mult = 2
+par_parts = 4
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("transformer", "diode", "capacitor", "capacitor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_9"
+mode = "analog"
+order = 9
+title = "Power supply"
+summary = "Transformer, diode, smoothing capacitors: mains AC in, steady DC out."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "MAINS is 230V AC: it swings up and down 50 times a second. The radio wants low, steady DC. Three steps get there: step the voltage down, let only one direction through, smooth out the bumps."
+}, {
+"goal": {"kind": "place", "part": "transformer", "count": 1},
+"highlight": "drawer:transformer",
+"text": "A transformer (XFMR) steps the voltage down: mains into its primary P1, P2 (left), a lower AC voltage out of its secondary S1, S2 (right). Its value is the secondary voltage. Stamp one."
+}, {
+"goal": {"kind": "place", "part": "diode", "count": 1},
+"highlight": "drawer:diode",
+"text": "A diode lets the current through one way only, A to K (the striped end), so just the top half of each wave gets out. Stamp one."
+}, {
+"goal": {"kind": "place", "part": "capacitor", "count": 1},
+"highlight": "drawer:capacitor",
+"text": "A big capacitor fills up on each peak and feeds the load in between, smoothing the bumps (the ripple). Stamp one, or two side by side for more smoothing."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire mains L to P1 and N to P2. S1 to the diode's A, the diode's K to the capacitor, LOAD and OUT. The capacitor's and LOAD's other ends, and S2, go to ground (GND, G)."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Tune it: the transformer's volts set the level (OUT is about its peak, 1.4x its value, less the diode's drop), the capacitors the ripple. Try 12V and the biggest capacitors, two of them."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. A resistor and a Zener after the capacitors make it rock-steady: that's a regulated supply."
+}])

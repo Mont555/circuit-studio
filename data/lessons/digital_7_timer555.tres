@@ -1,0 +1,82 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_digital_7"
+title = "Bike light"
+client_text = "My bike light is stuck on. Make it flash, about one and a half times a second."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "12V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 12.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(24, 9)
+}, {
+"build": true,
+"label": "",
+"part": "timer555",
+"pos": Vector2i(14, 6)
+}])
+spec_type = "waveform"
+spec = {
+"checks": [{
+"f_max": 2.125,
+"f_min": 1.275,
+"kind": "blink",
+"led": "LED"
+}],
+"dt": 0.005625,
+"duration": 4.5,
+"supply": 12.0
+}
+base_chips = 30
+base_mult = 2
+par_parts = 4
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("capacitor", "resistor", "resistor", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "digital_7"
+mode = "digital"
+order = 7
+title = "The 555 clock"
+summary = "Wire a 555 timer as a blinker: two resistors and a capacitor set its beat."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "part:timer555",
+"text": "Timed jobs come with a 555 timer chip. Wired as an astable, it switches its OUT pin on and off by itself, forever. The SPEC wants the LED blinking at a rate in the window; the scope below shows the trace."
+}, {
+"goal": {"kind": "next"},
+"highlight": "part:timer555",
+"text": "Its pins: VCC (top) to battery +, GND (bottom) to battery - or a GND symbol (G). TRG and THR (left, lower two) join together. A capacitor from them to ground charges through two resistors and the chip discharges it via DIS (left, top)."
+}, {
+"goal": {"kind": "place", "part": "resistor", "count": 2},
+"highlight": "drawer:resistor",
+"text": "Stamp two resistors: R1 from battery + to DIS, R2 from DIS to THR."
+}, {
+"goal": {"kind": "place", "part": "capacitor", "count": 1},
+"highlight": "drawer:capacitor",
+"text": "Stamp a capacitor from THR / TRG to ground. Bigger capacitor or resistors = slower blinking: rate = 1.44 / ((R1 + 2 x R2) x C)."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire it all: VCC and R1 to +, R1 to DIS, R2 from DIS to THR, THR to TRG, the capacitor to ground, GND to ground. OUT drives the LED through a third resistor (a 555 can burn an LED), and the LED's K goes to ground."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Now tune: try R1 1k, R2 470k and a 1uF capacitor (click a selected part for its next value), then adjust until the rate sits in the window. The LED blinks on the canvas."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

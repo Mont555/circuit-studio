@@ -1,0 +1,74 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_7"
+title = "Stairwell timer"
+client_text = "My stairwell timer needs a delay: OUT has to rise past 8V about two seconds after power-on."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "12V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 12.0
+}, {
+"label": "OUT",
+"part": "probe",
+"pos": Vector2i(22, 5)
+}])
+spec_type = "waveform"
+spec = {
+"checks": [{
+"kind": "delay",
+"probe": "OUT",
+"t_max": 2.75,
+"t_min": 1.65,
+"volts": 8.0
+}],
+"dt": 0.008625,
+"duration": 6.9,
+"supply": 12.0
+}
+base_chips = 30
+base_mult = 2
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("capacitor", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_7"
+mode = "analog"
+order = 7
+title = "Capacitor delay"
+summary = "A capacitor charging through a resistor makes time: an RC delay."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "Timed jobs run the circuit over time. The scope under the SPEC draws OUT's voltage from power-on: the dashed line is the 8V mark, the shaded strip the window it must cross it in."
+}, {
+"goal": {"kind": "place", "part": "capacitor", "count": 1},
+"highlight": "drawer:capacitor",
+"text": "A capacitor stores charge. Fed through a resistor it fills up slowly, so its voltage climbs over time. Stamp one."
+}, {
+"goal": {"kind": "place", "part": "resistor", "count": 1},
+"highlight": "drawer:resistor",
+"text": "And a resistor to feed it."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire battery + through the resistor to the capacitor, the capacitor's other side to ground (GND, G), and the point between them to OUT."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "The time scale is R x C (ohms x farads = seconds). Here OUT reaches 8V after about 1.1 x R x C. Try 1M with 2.2uF and watch the trace move."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. The same RC timing sets the 555's beat in Digital's clocked jobs."
+}])

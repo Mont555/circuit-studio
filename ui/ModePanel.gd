@@ -1,9 +1,12 @@
 class_name ModePanel
 extends Control
 ## Mode select over the canvas at the start of a run: Digital, Analog once a Digital run
-## has been won, Hybrid once an Analog run has (Progress). Presentation only.
+## has been won, Hybrid once an Analog run has (Progress), and under them the
+## TUTORIAL card that opens the lesson list. Presentation only.
 
 signal mode_chosen(mode: String)
+## The TUTORIAL card's button: open the lesson list (LessonPanel).
+signal tutorial_chosen
 
 const CARD_SIZE := Vector2(150, 230)
 const INFO := {
@@ -29,7 +32,42 @@ func _ready() -> void:
 	_cards.alignment = BoxContainer.ALIGNMENT_CENTER
 	_cards.add_theme_constant_override("separation", 12)
 	_col.add_child(_cards)
+	_col.add_child(_tutorial_card())
 	resized.connect(_layout)
+
+
+## A strip under the workshop cards (it doesn't widen their row): lessons that teach
+## each workshop's tools on a guided job.
+func _tutorial_card() -> Control:
+	var row := CenterContainer.new()
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", CgiTheme.get_theme().get_stylebox("panel", "Panel"))
+	row.add_child(card)
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	card.add_child(box)
+	var title := CgiFx.metal_label(box, "TUTORIAL", CgiFonts.display(900), 14, CgiFx.Metal.GOLD, Color("1a0c04"), 3)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var text := Label.new()
+	text.text = "New here? Guided lessons walk you through each workshop's tools on a real job."
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size = Vector2(190, 0)
+	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	text.add_theme_font_size_override("font_size", 8)
+	text.add_theme_color_override("font_color", Color("c8d8f0"))
+	box.add_child(text)
+	var go := Button.new()
+	go.focus_mode = Control.FOCUS_NONE
+	go.custom_minimum_size = Vector2(80, 26)
+	go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	go.add_theme_font_override("font", CgiFonts.display(900))
+	go.add_theme_font_size_override("font_size", 11)
+	go.text = "LESSONS"
+	CgiTheme.apply_candy(go, Color("ff9ad8"), Color("9a1a6a"))
+	go.pressed.connect(func() -> void: tutorial_chosen.emit())
+	box.add_child(go)
+	CgiFx.juice_button(go)
+	return row
 
 
 func _draw() -> void:

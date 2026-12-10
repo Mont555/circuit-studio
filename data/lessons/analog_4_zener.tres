@@ -1,0 +1,71 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_4"
+title = "Steady rail"
+client_text = "My gadget wants a steady 4.7V at OUT, made from the 9V battery."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "9V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 9.0
+}, {
+"label": "OUT",
+"part": "probe",
+"pos": Vector2i(22, 5)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{
+"kind": "voltage",
+"probe": "OUT",
+"target": 4.7,
+"tol": 0.3
+}],
+"supply": 9.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("zener", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_4"
+mode = "analog"
+order = 4
+title = "Zener diodes"
+summary = "A Zener wired backwards holds its voltage: a simple regulator."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "A diode lets current flow one way, A to K. A Zener does too, but wired backwards (K to the higher voltage) it also conducts once the voltage reaches its rating, and then holds it there. That makes a steady voltage reference."
+}, {
+"goal": {"kind": "place", "part": "zener", "count": 1},
+"highlight": "drawer:zener",
+"text": "Stamp a Zener."
+}, {
+"goal": {"kind": "place", "part": "resistor", "count": 1},
+"highlight": "drawer:resistor",
+"text": "And a resistor: it takes up the difference between the battery and the Zener, and limits the Zener's current (it burns past 50 mA)."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire battery + through the resistor to the Zener's K (the striped end, right), its A to ground (GND, G), and the point between resistor and Zener to OUT."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Click the selected Zener to change its rating (3.3V, 4.7V...) until OUT reads 4.7V. A resistor of a few hundred ohms keeps the current sensible."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. Zeners also tame a swinging signal: whatever comes in above the rating, the Zener holds its voltage."
+}])

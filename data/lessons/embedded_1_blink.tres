@@ -1,0 +1,87 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_embedded_1"
+title = "Beacon"
+client_text = "Blink my beacon LED once a second."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "5V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 5.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(24, 4)
+}, {
+"build": true,
+"label": "",
+"part": "mcu",
+"pos": Vector2i(12, 6)
+}])
+spec_type = "waveform"
+spec = {
+"checks": [{
+"f_max": 1.15,
+"f_min": 0.85,
+"kind": "blink",
+"led": "LED"
+}],
+"dt": 0.0237,
+"duration": 7.1,
+"supply": 5.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("resistor")
+par_tokens = 30
+
+[resource]
+script = ExtResource("1_lesson")
+id = "embedded_1"
+mode = "embedded"
+order = 1
+title = "Blink in C"
+summary = "Program the microcontroller, then wire its pin to an LED."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "part:mcu",
+"text": "Every Embedded job comes with a microcontroller: a chip you program in C. Its pins P0-P5 are inputs or outputs, whatever your code makes them. The SPEC wants the LED to blink at 1 Hz."
+}, {
+"goal": {"kind": "code_open"},
+"highlight": "part:mcu",
+"text": "With PTR (V), click the chip to select it, then click it again to open its code."
+}, {
+"goal": {"kind": "code", "contains": ["digitalWrite", "delay"]},
+"highlight": "code",
+"text": "loop() runs over and over. Inside it type:\n  digitalWrite(3, HIGH);  delay(500);\n  digitalWrite(3, LOW);  delay(500);\nThat's pin 3 on for half a second, off for half a second. The status line says OK when it builds. Press DONE."
+}, {
+"goal": {"kind": "place", "part": "resistor", "count": 1},
+"highlight": "drawer:resistor",
+"text": "A pin gives 20 mA at most and the LED would take more: stamp a resistor."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire P3 (the chip's top right pin) through the resistor to the LED's A, and the LED's K to battery - (or GND). The chip runs off the battery by itself."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Watch the scope: the LED's trace should step up and down once a second. If it stays flat, check the pin number in your code and the wiring; a resistor too big keeps the LED too dim to count as on."
+}, {
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "Code size counts too: each job has a CODE PAR in tokens (words and symbols; comments and spacing are free). At or under par earns the Lean code bonus, and free flash pays at the end."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

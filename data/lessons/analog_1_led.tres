@@ -1,0 +1,67 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_1"
+title = "Porch light"
+client_text = "Light my porch LED off the 12V battery, at a safe current."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "12V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 12.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(12, 2)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{
+"kind": "led",
+"led": "LED",
+"max": 0.015,
+"min": 0.009
+}],
+"supply": 12.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_1"
+mode = "analog"
+order = 1
+title = "Light an LED"
+summary = "A battery, a resistor and an LED: wire a loop and pick the resistor's value."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "Analog jobs are about volts and milliamps. The SPEC wants the LED's current between a minimum and a maximum. An LED straight on a battery would burn out: a resistor in series limits the current."
+}, {
+"goal": {"kind": "place", "part": "resistor", "count": 1},
+"highlight": "drawer:resistor",
+"text": "Stamp a resistor from the drawer, between the battery and the LED."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Current flows in a loop. Wire (W): battery + (top) to the resistor, the resistor to the LED's anode A (left), and the LED's cathode K (right) back to battery - (bottom). Tip: GND (G) stamps a ground symbol, the same as a wire to battery -."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Now set the value. With PTR (V), click the resistor to select it, then click it again for the next value (right-click goes back). The SPEC shows NOW against WANT as you go. Ohm's law: current = (12V - the LED's 2V) / R."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "In range! Press TEST. Careful in a run: a part pushed past its limit on a TEST burns out and is gone for good."
+}])

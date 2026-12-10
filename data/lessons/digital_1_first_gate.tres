@@ -1,0 +1,80 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_digital_1"
+title = "Doorbell"
+client_text = "My doorbell should only ring when the gate switch A is on AND the porch switch B is on."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 4)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(14, 1)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A", "B"],
+"outputs": ["Y"],
+"rows": [[0, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 1]]
+}
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("and")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "digital_1"
+mode = "digital"
+order = 1
+title = "Your first gate"
+summary = "Stamp a gate, wire it up, read the truth table and TEST."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "Welcome to the workshop! Every job comes from a client. The SPEC on the right is a truth table: for each setting of switches A and B, the light Y must show the value in its column. Here Y is 1 only when A and B are both 1. That is an AND gate."
+}, {
+"goal": {"kind": "place", "part": "and", "count": 1},
+"highlight": "drawer:and",
+"text": "Click the AND card in the parts drawer at the bottom, then click the canvas between the switches and the light to stamp it. (R rotates it, F flips it.)"
+}, {
+"goal": {"kind": "tool", "tool": "wire"},
+"highlight": "tool:wire",
+"text": "Now pick the WIRE tool on the left (or press W)."
+}, {
+"goal": {"kind": "connect", "a": {"part": "input", "label": "A", "pin": 0}, "b": {"part": "and", "pin": 0}},
+"highlight": "pin:input:A:0",
+"text": "Click switch A's pin, then the AND gate's top input. A wire bends into an L by itself; click empty grid on the way to add a corner. Esc cancels a wire."
+}, {
+"goal": {"kind": "connect", "a": {"part": "input", "label": "B", "pin": 0}, "b": {"part": "and", "pin": 1}},
+"highlight": "pin:input:B:0",
+"text": "Same again: switch B to the AND gate's bottom input."
+}, {
+"goal": {"kind": "connect", "a": {"part": "and", "pin": 2}, "b": {"part": "output", "label": "Y", "pin": 0}},
+"highlight": "pin:output:Y:0",
+"text": "Last wire: the AND gate's output (its right side) to the light Y."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "The SPEC now shows what your circuit gives next to what the client wants. Fix any red row: the PTR tool (V) moves parts, CUT (X) snips a wire, Ctrl+Z undoes."
+}, {
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "Every row matches! In a run, TEST scores your circuit: each part earns chips, bonuses add mult, and chips x mult must reach the job's TARGET. Fewer parts scores best. You get 3 tests a job."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST and watch the tally."
+}])

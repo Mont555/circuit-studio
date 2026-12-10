@@ -1,0 +1,72 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_digital_3"
+title = "Hallway lights"
+client_text = "Y: the hall light, either switch flips it. Z: the night light, on only when both switches are off."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 0)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 6)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(16, 1)
+}, {
+"label": "Z",
+"part": "output",
+"pos": Vector2i(16, 7)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A", "B"],
+"outputs": ["Y", "Z"],
+"rows": [[0, 0, 0, 1], [0, 1, 1, 0], [1, 0, 1, 0], [1, 1, 0, 0]]
+}
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("xor", "nor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "digital_3"
+mode = "digital"
+order = 3
+title = "The gate family"
+summary = "OR, XOR and the inverted gates: NAND, NOR, XNOR. Two outputs at once."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "Meet the rest of the gates. OR is 1 when either input is. XOR is 1 when the inputs differ. NAND, NOR and XNOR are AND, OR and XOR with a NOT built in: their output is flipped. BUFFER just passes a signal on."
+}, {
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "This job has two outputs, so the SPEC has two columns to match. Y is 1 when A and B differ: that's XOR. Z is 1 only when both are 0: \"not (A or B)\", a NOR."
+}, {
+"goal": {"kind": "place", "part": "xor", "count": 1},
+"highlight": "drawer:xor",
+"text": "Stamp an XOR gate near Y."
+}, {
+"goal": {"kind": "place", "part": "nor", "count": 1},
+"highlight": "drawer:nor",
+"text": "And a NOR gate near Z."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Both gates need both switches: wire A and B into each gate (start a wire on an existing wire to branch it), then XOR to Y and NOR to Z. Wires may cross: a crossing without a dot doesn't connect."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Both columns match. Press TEST. Tip: building NOT from a NAND or NOR is a classic trick when a job bans a gate."
+}])

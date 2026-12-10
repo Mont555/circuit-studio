@@ -1,0 +1,71 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_2"
+title = "Sensor bias"
+client_text = "My sensor input OUT needs about 1.6V, made from the 5V battery."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "5V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 5.0
+}, {
+"label": "OUT",
+"part": "probe",
+"pos": Vector2i(22, 5)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{
+"kind": "voltage",
+"probe": "OUT",
+"target": 1.6,
+"tol": 0.3
+}],
+"supply": 5.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("resistor", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_2"
+mode = "analog"
+order = 2
+title = "Divide the volts"
+summary = "Two resistors split a voltage. Measure it with the Probe."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "OUT is a test point: the client wants a voltage there, not a current. Two resistors in a row from + to - split the battery's volts. The point between them is the divider's output."
+}, {
+"goal": {"kind": "place", "part": "resistor", "count": 2},
+"highlight": "drawer:resistor",
+"text": "Stamp two resistors."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "pin:probe:OUT:0",
+"text": "Wire battery + to the first resistor, the first to the second, the second to battery - (or GND). Then a wire from the point between them to OUT. A wire can end on another wire to branch off."
+}, {
+"goal": {"kind": "tool", "tool": "probe"},
+"highlight": "tool:probe",
+"text": "Pick the PROBE (P). Hover a wire to read its volts, or a part to read the current through it."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "OUT = 5V x R2 / (R1 + R2), with R2 the resistor on the - side. Change the values with PTR (click a selected resistor) until OUT reads in the window."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])
