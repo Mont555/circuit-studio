@@ -118,7 +118,8 @@ func test_analog_run() -> void:
 	assert_eq(types.keys().size(), 2, "steady (analog) and timed (waveform) jobs: %s" % [types.keys()])
 	assert_true(types.has("analog") and types.has("waveform"))
 	var ids: Array = RunState.drawer_parts("analog").map(func(d: PartDef) -> String: return d.id)
-	assert_eq(ids, ["resistor", "pot", "capacitor", "inductor", "transformer", "diode", "zener", "led", "npn", "opamp", "ground"], "every analog part from the start (no unlock tiers)")
+	assert_eq(ids, ["resistor", "pot", "ldr", "thermistor", "capacitor", "inductor", "relay", "transformer", "diode",
+		"zener", "led", "npn", "pnp", "mosfet", "opamp", "ground"], "every analog part from the start (no unlock tiers)")
 	assert_does_not_have(ids, "dff", "the clocked chips are Digital's")
 	for d: GadgetDef in run._gadget_pool:
 		assert_ne(d.id, "logic_probe")
@@ -188,8 +189,8 @@ func test_active_families_appear_and_use_a_signal() -> void:
 	for i in 120:
 		var job := gen.generate(2, false)  # transistor and op-amp jobs: tier 2
 		var first: Dictionary = job.spec["checks"][0]
-		if first["kind"] == "power":
-			continue  # power stages: test_power_jobs_*
+		if first["kind"] == "power" or SpecChecker.is_env(job.spec):
+			continue  # power stages: test_power_jobs_*; sensor jobs: test_new_parts
 		if job.reference_parts.has("npn"):
 			seen["npn"] += 1
 		elif job.reference_parts.has("opamp"):
@@ -211,7 +212,8 @@ func test_led_switch_reference_needs_the_transistor() -> void:
 	var found := 0
 	for i in 80:
 		var job := gen.generate(2, false)
-		if not job.reference_parts.has("npn") or job.reference_parts.has("opamp"):  # LED switches only
+		var others := ["opamp", "ldr", "thermistor", "relay"]
+		if not job.reference_parts.has("npn") or Array(job.reference_parts).any(func(id: String) -> bool: return others.has(id)):  # LED switches only
 			continue
 		found += 1
 		var rd := AnalogJobGenerator.reference_readings(job)
@@ -289,7 +291,8 @@ func _power_jobs(tier: int, seed: int, n: int = 150) -> Array[JobDef]:
 	var out: Array[JobDef] = []
 	for i in n:
 		var job := gen.generate(tier, false)
-		if job.spec["checks"].any(func(c: Dictionary) -> bool: return c["kind"] == "power"):
+		# A LOAD's power (the motor jobs are test_new_parts').
+		if job.spec["checks"].any(func(c: Dictionary) -> bool: return c["kind"] == "power" and c["load"] == AnalogJobGenerator.LOAD_LABEL):
 			out.append(job)
 	return out
 

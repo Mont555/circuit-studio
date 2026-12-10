@@ -1,0 +1,69 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_11"
+title = "Fan control"
+client_text = "Run my 12 ohm fan MOTOR from SIG: off at 0V, full speed at 5V."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "9V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 9.0
+}, {
+"label": "SIG",
+"part": "signal",
+"pos": Vector2i(4, 12),
+"value": 5.0
+}, {
+"label": "MOTOR",
+"part": "motor",
+"pos": Vector2i(12, 2),
+"value": 12.0
+}])
+spec_type = "analog"
+spec = {
+"checks": [{"kind": "power", "level": 0, "load": "MOTOR", "max": 0.001, "min": 0.0, "off": true}, {"kind": "power", "level": 1, "load": "MOTOR", "max": 7.5, "min": 5.5}],
+"signal": {"label": "SIG", "levels": [0.0, 5.0]},
+"supply": 9.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("mosfet")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_11"
+mode = "analog"
+order = 11
+title = "MOSFET motor"
+summary = "An N-MOSFET switches big currents with no gate current at all."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "part:motor",
+"text": "The MOTOR wants about 750 mA. An NPN on SIG's trickle of base current gives a few dozen at most: SIG's own resistance sees to that."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "mosfet"},
+"highlight": "drawer:mosfet",
+"text": "An N-MOSFET switches on VOLTAGE, not current: a gate G (left) over its 2V threshold joins its drain D (top) to its source S (bottom) through a fraction of an ohm, and the gate takes no current. Stamp one."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire battery + to the motor, the motor's other pin to D, S to ground (GND, G) and SIG straight to the gate G. No resistor needed."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "The spec reads the motor's power at both levels. Watch the hub spin."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

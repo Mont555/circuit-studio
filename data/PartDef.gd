@@ -6,8 +6,9 @@ extends Resource
 @export var display_name: String = ""
 ## Name on buttons, the board and messages (empty = the id in capitals).
 @export var short_name: String = ""
-## "logic" (gates), "analog", "timing" (clocked parts: 555, D flip-flop, counter; Digital
-## shows them), "io" (job terminals) or "label" (ground / power rails).
+## "logic" (gates), "analog", "timing" (logic chips: 555, D flip-flop, counter, SR
+## latch, multiplexer, shift register; Digital shows them), "io" (job terminals and
+## the client's devices: battery, motor...) or "label" (ground / power rails).
 ## Game modes show their own drawer categories (RunState.drawer_parts).
 @export var category: String = "logic"
 ## Simulator behaviour: "input", "output", "ground", "rail", "and", "or", "not",
@@ -38,6 +39,10 @@ extends Resource
 ## D flip-flops and counters: max_current is the most any output can source or sink.
 ## Inductors: the value is the inductance in henries; series_resistance is the
 ## winding, max_current what the winding takes.
+## PNP transistors: as the NPN, every polarity turned round (current flows E -> C).
+## N-MOSFETs: on while gate-source passes forward_voltage (the threshold), then
+## drain-source is series_resistance; the gate draws nothing.
+## Motors: a resistive load of the part's value (ohms).
 @export var forward_voltage: float = 0.0
 @export var series_resistance: float = 0.0
 @export var max_current: float = 0.0
@@ -51,6 +56,13 @@ extends Resource
 @export var primary_voltage: float = 0.0
 ## Mains: the frequency (Hz) of its sine; the value is its RMS volts.
 @export var frequency: float = 0.0
+## Light and heat sensors (LDR, thermistor): series_resistance is the resistance in
+## the dark / cold, low_resistance in full light / heat; in between it slides
+## geometrically with the amount of light or heat (0..1, AnalogSolver.sensor_ohms).
+@export var low_resistance: float = 0.0
+## Relays: the coil current (amps) that pulls the contact closed. The coil is
+## series_resistance; max_current is what the contact carries before it welds (burns).
+@export var pull_in_current: float = 0.0
 ## For global labels only: the net they join ("GND", "+5V").
 @export var net_label: String = ""
 @export var symbol_texture: Texture2D

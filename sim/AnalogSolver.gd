@@ -52,6 +52,24 @@ extends RefCounted
 ##   to the next output (Q0, Q1, Q2, Q3, Q0...); the new state shows from the next
 ##   step. Both start at 0 (Q low, Q0 high); in a DC solve they stay there.
 ##
+## - PNP (pins B, C, E): the NPN with every polarity turned round: on while the base
+##   sits a diode drop under the emitter, collector current flows E -> C.
+## - N-MOSFET (pins G, D, S): a switch worked by voltage: off until gate-source passes
+##   its threshold (forward_voltage), then drain-source is series_resistance. The
+##   gate draws nothing. Burns past max_current, or past max_voltage drain-source.
+## - LDR / thermistor (2 pins): a resistance that falls with the light / heat on it
+##   (sensor_ohms). How much there is (0..1) comes from `source_volts` by SENSOR_ENV
+##   ("LIGHT", "HEAT"): every sensor of a kind sees the same; unset, the part value.
+## - Relay (pins A1, A2, COM, NO): the coil is series_resistance A1-A2; while it
+##   carries pull_in_current (either way) the contact joins COM and NO through
+##   RELAY_CONTACT_R. The contact burns (welds) past max_current.
+##   TODO(design): the coil has no inductance, so it never kicks its transistor.
+## - Motor (2 pins, the client's): a load of its value in ohms.
+## - SR latch (S, R, Q, /Q) and shift register (D, CLK, Q0..Q3): digital chips like
+##   the flip-flop. The latch follows S (set) and R (reset, wins) as it settles; the
+##   shift register clocks on rising CLK edges after each time step (Q0 takes D).
+##   The multiplexer (D0, D1, S, Y) is a gate: Y = D1 while S is high, else D0.
+##
 ## Ground symbols join the reference (the battery's − terminal), so the player can
 ## use them instead of wiring back to the battery.
 
@@ -68,12 +86,17 @@ const SAT_RESISTANCE := 1.0
 const SUPPLIES := ["battery", "mains"]
 const TYPES := ["resistor", "led", "diode", "zener", "battery", "source", "npn", "opamp", "pot",
 	"capacitor", "inductor", "timer", "dff", "counter", "mains", "transformer",
-	"and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "mcu"]
+	"and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "mcu",
+	"pnp", "nmos", "ldr", "thermistor", "relay", "motor", "srlatch", "shiftreg", "mux"]
+## Sensors and the environment amount (0..1, a `source_volts` key) each one reads.
+const SENSOR_ENV := {"ldr": "LIGHT", "thermistor": "HEAT"}
+## A closed relay contact's resistance.
+const RELAY_CONTACT_R := 0.05
 ## Logic gates (inputs first, output last in `pins`), powered from the battery like
 ## the digital chips: inputs draw nothing and read high above half the battery; the
 ## output drives the battery voltage or 0 V through DIGITAL_OUT_R and burns past the
 ## gate's max_current. Re-evaluated every iteration, so chains of gates settle.
-const GATES := ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer"]
+const GATES := ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "mux"]
 ## Smallest resistance either side of a potentiometer wiper.
 const POT_MIN_R := 1.0
 ## 555 internals (see the header): output resistance, how far below VCC a high
@@ -259,6 +282,8 @@ static func build_circuit(netlist: Netlist, source_volts: Dictionary = {}) -> Di
 		var value := float(e["value"])
 		if type == "source":
 			value = float(source_volts.get(str(e["label"]), value))
+		elif SENSOR_ENV.has(type):
+			value = float(source_volts.get(SENSOR_ENV[type], value))
 		var el := circuit.add(type, nodes[0], nodes[1] if nodes.size() > 1 else -1, value, def, int(e["part_id"]),
 			nodes[2] if nodes.size() > 2 else -1)
 		el.pins = PackedInt32Array(nodes)
@@ -337,8 +362,17 @@ static func _iterate(circuit: Circuit, batteries: Array[Element], opamps: Array[
 				"zener":
 					if _update_zener(el, x):
 						changed = true
-				"npn":
+				"npn", "pnp":
 					if _update_npn(el, x):
+						changed = true
+				"nmos":
+					if _update_nmos(el, x):
+						changed = true
+				"relay":
+					if _update_relay(el, x):
+						changed = true
+				"srlatch":
+					if _update_latch(el, x, rail):
 						changed = true
 				"opamp":
 					if _update_opamp(el, x, rail):
@@ -365,6 +399,22 @@ static func _iterate(circuit: Circuit, batteries: Array[Element], opamps: Array[
 		match el.type:
 			"resistor":
 				i = vd / maxf(el.value, 1e-6)
+			"ldr", "thermistor", "motor":
+				i = vd / _ohms(el)
+			"nmos":
+				# Drain -> source (pins G, D, S = a, b, c).
+				var vds := _v(x, el.b) - _v(x, el.c)
+				i = vds / maxf(el.def.series_resistance, 1e-6) if el.mode == 1 else 0.0
+				if el.def.max_current > 0.0 and absf(i) > el.def.max_current:
+					r.burnt[el.part_id] = true
+				if el.def.max_voltage > 0.0 and vds > el.def.max_voltage:
+					r.burnt[el.part_id] = true
+			"relay":
+				# The part's current: what flows through its contact (COM -> NO).
+				if el.mode == 1:
+					i = (_v(x, el.pins[2]) - _v(x, el.pins[3])) / RELAY_CONTACT_R
+				if el.def.max_current > 0.0 and absf(i) > el.def.max_current:
+					r.burnt[el.part_id] = true
 			"led", "diode":
 				i = _diode_current(el, vd) if el.on else 0.0
 				if el.def.max_current > 0.0 and i > el.def.max_current:
@@ -382,12 +432,12 @@ static func _iterate(circuit: Circuit, batteries: Array[Element], opamps: Array[
 					r.error = "short"
 			"source":
 				i = (el.value - _v(x, el.a)) / maxf(el.def.series_resistance, 1e-6)
-			"npn":
+			"npn", "pnp":
 				i = _collector_current(el, x)
 				if el.def.max_current > 0.0 and i > el.def.max_current:
 					r.burnt[el.part_id] = true
 				# Collector-emitter breakdown (pins B, C, E = a, b, c).
-				if el.def.max_voltage > 0.0 and _v(x, el.b) - _v(x, el.c) > el.def.max_voltage:
+				if el.def.max_voltage > 0.0 and _pol(el) * (_v(x, el.b) - _v(x, el.c)) > el.def.max_voltage:
 					r.burnt[el.part_id] = true
 			"opamp":
 				i = -x[n + batteries.size() + opamps.find(el)]
@@ -422,13 +472,13 @@ static func _iterate(circuit: Circuit, batteries: Array[Element], opamps: Array[
 					var err := chip_error(el)
 					if err != "":
 						r.chip_errors[el.part_id] = err
-			"dff", "counter":
+			"dff", "counter", "srlatch", "shiftreg":
 				# The part's current: what its high output sources (Q, or the lit step).
 				for k: int in _digital_outputs(el):
 					var io := _digital_current(el, k, x, rail)
 					if el.def.max_current > 0.0 and absf(io) > el.def.max_current:
 						r.burnt[el.part_id] = true
-					if _digital_high(el, k):
+					if _digital_high(el, k) and i == 0.0:
 						i = io
 			_:
 				if GATES.has(el.type):
@@ -478,8 +528,8 @@ static func _diode_current(el: Element, vd: float) -> float:
 
 ## NPN state change after a solve; true if the state changed.
 static func _update_npn(el: Element, x: PackedFloat64Array) -> bool:
-	var vbe := _v(x, el.a) - _v(x, el.c)
-	var vce := _v(x, el.b) - _v(x, el.c)
+	var vbe := _pol(el) * (_v(x, el.a) - _v(x, el.c))
+	var vce := _pol(el) * (_v(x, el.b) - _v(x, el.c))
 	var ib := _diode_current(el, vbe)
 	var before := el.mode
 	match el.mode:
@@ -504,13 +554,65 @@ static func _saturated_current(el: Element, vce: float) -> float:
 	return (vce - el.def.saturation_voltage) / SAT_RESISTANCE
 
 
+## Collector current, C -> E for an NPN and E -> C for a PNP.
 static func _collector_current(el: Element, x: PackedFloat64Array) -> float:
+	var s := _pol(el)
 	match el.mode:
 		Mode.ACTIVE:
-			return el.def.gain * _diode_current(el, _v(x, el.a) - _v(x, el.c))
+			return el.def.gain * _diode_current(el, s * (_v(x, el.a) - _v(x, el.c)))
 		Mode.SATURATED:
-			return _saturated_current(el, _v(x, el.b) - _v(x, el.c))
+			return _saturated_current(el, s * (_v(x, el.b) - _v(x, el.c)))
 	return 0.0
+
+
+## 1 for an NPN, -1 for a PNP (its voltages and currents turned round).
+static func _pol(el: Element) -> float:
+	return -1.0 if el.type == "pnp" else 1.0
+
+
+## MOSFET after a solve: on while gate-source passes the threshold. True if it changed.
+static func _update_nmos(el: Element, x: PackedFloat64Array) -> bool:
+	var on := 1 if _v(x, el.a) - _v(x, el.c) > el.def.forward_voltage + 1e-9 else 0
+	if on == el.mode:
+		return false
+	el.mode = on
+	return true
+
+
+## Relay after a solve: the contact closes while the coil carries its pull-in
+## current. True if it changed.
+static func _update_relay(el: Element, x: PackedFloat64Array) -> bool:
+	var coil := (_v(x, el.pins[0]) - _v(x, el.pins[1])) / maxf(el.def.series_resistance, 1e-6)
+	var closed := 1 if absf(coil) >= el.def.pull_in_current - 1e-12 else 0
+	if closed == el.mode:
+		return false
+	el.mode = closed
+	return true
+
+
+## SR latch after a solve: R high resets it, else S high sets it, else it holds.
+static func _update_latch(el: Element, x: PackedFloat64Array, rail: float) -> bool:
+	var before := el.mode
+	if _v(x, el.pins[1]) > rail / 2.0:
+		el.mode = 0
+	elif _v(x, el.pins[0]) > rail / 2.0:
+		el.mode = 1
+	return el.mode != before
+
+
+## A sensor's resistance for an amount of light / heat (0..1): from series_resistance
+## (none) down to low_resistance (full), evenly on a log scale.
+static func sensor_ohms(def: PartDef, amount: float) -> float:
+	var hi := maxf(def.series_resistance, 1.0)
+	var lo := clampf(def.low_resistance, 1.0, hi)
+	return hi * pow(lo / hi, clampf(amount, 0.0, 1.0))
+
+
+## Resistance of a sensor or motor element.
+static func _ohms(el: Element) -> float:
+	if SENSOR_ENV.has(el.type):
+		return sensor_ohms(el.def, el.value)
+	return maxf(el.value, 1e-3)
 
 
 ## Op-amp output state change after a solve; true if the state changed.
@@ -550,6 +652,15 @@ static func _solve_linear(circuit: Circuit, batteries: Array[Element], opamps: A
 		match el.type:
 			"resistor":
 				_stamp_g(a, el.a, el.b, 1.0 / maxf(el.value, 1e-6))
+			"ldr", "thermistor", "motor":
+				_stamp_g(a, el.a, el.b, 1.0 / _ohms(el))
+			"nmos":
+				if el.mode == 1:
+					_stamp_g(a, el.b, el.c, 1.0 / maxf(el.def.series_resistance, 1e-6))
+			"relay":
+				_stamp_g(a, el.pins[0], el.pins[1], 1.0 / maxf(el.def.series_resistance, 1e-6))
+				if el.mode == 1:
+					_stamp_g(a, el.pins[2], el.pins[3], 1.0 / RELAY_CONTACT_R)
 			"led", "diode":
 				if el.on:
 					_stamp_drop(a, size, el.a, el.b, 1.0 / maxf(el.def.series_resistance, 1e-6), el.def.forward_voltage)
@@ -578,7 +689,7 @@ static func _solve_linear(circuit: Circuit, batteries: Array[Element], opamps: A
 				_stamp_g(a, el.a, -1, g)
 				if el.a >= 0:
 					a[el.a][size] += g * el.value
-			"npn":
+			"npn", "pnp":
 				if el.mode != Mode.OFF:
 					_stamp_npn(a, size, el)
 			"opamp":
@@ -643,7 +754,7 @@ static func _solve_linear(circuit: Circuit, batteries: Array[Element], opamps: A
 						_stamp_g(a, node, -1, gm)
 						if node >= 0:
 							a[node][size] += gm * rail * _pin_drive(el, k)
-			"dff", "counter":
+			"dff", "counter", "srlatch", "shiftreg":
 				# Each output: the battery voltage or 0 V behind DIGITAL_OUT_R (Norton).
 				var gd := 1.0 / DIGITAL_OUT_R
 				for k: int in _digital_outputs(el):
@@ -742,9 +853,13 @@ static func _gate_current(el: Element, x: PackedFloat64Array, rail: float) -> fl
 
 ## Pin indexes of a digital chip's outputs.
 static func _digital_outputs(el: Element) -> Array[int]:
-	if el.type == "dff":
+	if el.type == "dff" or el.type == "srlatch":
 		return [PinFF.Q, PinFF.QN]
 	var out: Array[int] = []
+	if el.type == "shiftreg":
+		for k in DigitalSolver.SHIFT_BITS:
+			out.append(2 + k)
+		return out
 	for k in COUNTER_STEPS:
 		out.append(1 + k)
 	return out
@@ -752,8 +867,10 @@ static func _digital_outputs(el: Element) -> Array[int]:
 
 ## True if output pin `k` is driven high in the chip's present state.
 static func _digital_high(el: Element, k: int) -> bool:
-	if el.type == "dff":
+	if el.type == "dff" or el.type == "srlatch":
 		return (el.mode == 1) == (k == PinFF.Q)
+	if el.type == "shiftreg":
+		return (el.mode >> (k - 2)) & 1 == 1
 	return k - 1 == el.mode
 
 
@@ -766,13 +883,16 @@ static func _digital_current(el: Element, k: int, x: PackedFloat64Array, rail: f
 ## After a time step: rising CLK edges clock the digital chips (D -> Q, counter + 1).
 static func _clock_digital(circuit: Circuit, x: PackedFloat64Array, rail: float) -> void:
 	for el: Element in circuit.elements:
-		if el.type != "dff" and el.type != "counter":
+		if el.type != "dff" and el.type != "counter" and el.type != "shiftreg":
 			continue
-		var clk_pin := PinFF.CLK if el.type == "dff" else 0
+		var clk_pin := 0 if el.type == "counter" else PinFF.CLK
 		var level := 1 if _v(x, el.pins[clk_pin]) > rail / 2.0 else 0
 		if el.clk == 0 and level == 1:
+			var d := 1 if _v(x, el.pins[PinFF.D]) > rail / 2.0 else 0
 			if el.type == "dff":
-				el.mode = 1 if _v(x, el.pins[PinFF.D]) > rail / 2.0 else 0
+				el.mode = d
+			elif el.type == "shiftreg":
+				el.mode = ((el.mode << 1) | d) & ((1 << DigitalSolver.SHIFT_BITS) - 1)
 			else:
 				el.mode = (el.mode + 1) % COUNTER_STEPS
 		el.clk = level
@@ -826,9 +946,22 @@ static func _stamp_drop(a: Array[PackedFloat64Array], size: int, p: int, q: int,
 
 
 ## A conducting NPN: base-emitter diode, plus the collector as a current source
-## (active) or a small drop (saturated).
+## (active) or a small drop (saturated). A PNP is the same turned round.
 static func _stamp_npn(a: Array[PackedFloat64Array], size: int, el: Element) -> void:
 	var g := 1.0 / maxf(el.def.series_resistance, 1e-6)
+	if el.type == "pnp":
+		_stamp_drop(a, size, el.c, el.a, g, el.def.forward_voltage)
+		if el.mode == Mode.ACTIVE:
+			# Collector current gain x Ib = gm (Ve − Vb − Vf), flowing E -> C.
+			var gp := el.def.gain * g
+			_stamp_vccs(a, el.c, el.b, el.c, el.a, gp)
+			if el.c >= 0:
+				a[el.c][size] += gp * el.def.forward_voltage
+			if el.b >= 0:
+				a[el.b][size] -= gp * el.def.forward_voltage
+		else:
+			_stamp_drop(a, size, el.c, el.b, 1.0 / SAT_RESISTANCE, el.def.saturation_voltage)
+		return
 	_stamp_drop(a, size, el.a, el.c, g, el.def.forward_voltage)
 	if el.mode == Mode.ACTIVE:
 		# Collector current gain x Ib = gm (Vb − Ve − Vf), flowing C -> E.

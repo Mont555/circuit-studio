@@ -55,6 +55,11 @@ func _init(p_balance: BalanceDef, p_rng: RandomNumberGenerator, p_flavor: JobFla
 func _generate_any(tier: int, boss: bool) -> JobDef:
 	var families: Array[String] = tier_families(tier)
 	if timed_mode == "digital":
+		# Chip jobs (SR latch, multiplexer, shift register): balance.chip_share.
+		if with_steady and rng.randf() < balance.gen_chance(balance.chip_share, tier):
+			var chip := _generate_chip(tier, boss)
+			if chip != null:
+				return chip
 		# Sequence jobs (clocked logic, a CLK terminal): balance.sequence_share.
 		if with_steady and rng.randf() < balance.gen_chance(balance.sequence_share, tier):
 			var seq := _generate_sequence(tier, boss)

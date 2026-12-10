@@ -5,7 +5,7 @@ extends RefCounted
 
 const CELL := 16
 
-enum Shape { BOX, AND, OR, XOR, NAND, NOR, NOT, INPUT, OUTPUT, BADGE, AXIAL, LED, BATTERY, OPAMP, TRANSISTOR, POT, GROUND, COIL, TRANSFORMER, MAINS, SEVEN_SEG, BAR_GRAPH, MCU }
+enum Shape { BOX, AND, OR, XOR, NAND, NOR, NOT, INPUT, OUTPUT, BADGE, AXIAL, LED, BATTERY, OPAMP, TRANSISTOR, POT, GROUND, COIL, TRANSFORMER, MAINS, SEVEN_SEG, BAR_GRAPH, MCU, MOTOR, LDR, BEAD }
 enum Mat { PLASTIC, CHROME, GLASS }
 
 ## Tube palettes: [edge, body, highlight].
@@ -148,11 +148,39 @@ static func style(def: PartDef) -> Dictionary:
 		s["shape"] = Shape.OPAMP
 		s["body_color"] = Color(0.3, 0.22, 0.82)
 		s["base_bevel"] = 0.32
-	elif t == "npn":
-		# Glossy black disc; pin letters B, C, E are printed by its leads (pin_tags).
+	elif t == "npn" or t == "pnp" or t == "nmos":
+		# Glossy discs; pin letters are printed by the leads (pin_tags). Black NPN,
+		# oxblood PNP, deep green MOSFET.
 		s["shape"] = Shape.TRANSISTOR
-		s["body_color"] = Color(0.14, 0.15, 0.19)
+		s["body_color"] = {"npn": Color(0.14, 0.15, 0.19), "pnp": Color(0.36, 0.08, 0.1),
+			"nmos": Color(0.05, 0.24, 0.18)}[t]
 		s["base_bevel"] = 0.55
+	elif t == "ldr" or t == "thermistor":
+		# Sensors: a round light cell (a zig-zag cadmium track under a glass window on
+		# a ceramic disc), a glossy jade epoxy thermistor bead.
+		if t == "ldr":
+			s["shape"] = Shape.LDR
+			s["base_bevel"] = 0.35
+			s["body_color"] = Color(0.88, 0.84, 0.76)
+			s["top_mat"] = Mat.GLASS
+			s["top_bevel"] = 0.6
+			s["accent_color"] = Color(1.0, 0.62, 0.18)
+		else:
+			s["shape"] = Shape.BEAD
+			s["base_bevel"] = 0.6
+			s["body_color"] = Color(0.1, 0.55, 0.36)
+	elif t == "relay":
+		# A glossy blue relay cube; pin names printed by the leads (pin_tags).
+		s["base_bevel"] = 0.3
+		s["body_color"] = Color(0.1, 0.32, 0.78)
+	elif t == "motor":
+		# The client's motor: a chrome can whose shaft hub spins while it runs (glow).
+		s["shape"] = Shape.MOTOR
+		s["base_mat"] = Mat.CHROME
+		s["base_bevel"] = 0.5
+		s["body_color"] = Color(0.66, 0.7, 0.78)
+		s["top_bevel"] = 0.4
+		s["accent_color"] = Color(0.9, 0.55, 0.2)
 	elif t == "capacitor":
 		# Glossy royal-blue electrolytic can lying on its side, a pale minus stripe at
 		# pin 2 (the side that goes toward ground).
@@ -183,10 +211,12 @@ static func style(def: PartDef) -> Dictionary:
 		# Glossy black DIP chip; pin names printed by the leads (pin_tags).
 		s["base_bevel"] = 0.22
 		s["body_color"] = Color(0.12, 0.12, 0.15)
-	elif t == "dff" or t == "counter":
-		# Logic chips: glossy DIPs tinted navy (flip-flop) or plum (counter).
+	elif t in ["dff", "counter", "srlatch", "mux", "shiftreg"]:
+		# Logic chips: glossy DIPs tinted navy (flip-flop), plum (counter), teal (latch),
+		# olive (multiplexer) or indigo (shift register).
 		s["base_bevel"] = 0.22
-		s["body_color"] = Color(0.1, 0.14, 0.32) if t == "dff" else Color(0.26, 0.1, 0.28)
+		s["body_color"] = {"dff": Color(0.1, 0.14, 0.32), "counter": Color(0.26, 0.1, 0.28),
+			"srlatch": Color(0.04, 0.26, 0.3), "mux": Color(0.24, 0.26, 0.06), "shiftreg": Color(0.18, 0.12, 0.4)}[t]
 	elif t == "mcu":
 		# Microcontroller: a glossy black 6-pin DIP, a chrome leg per pin, a pin-1 notch
 		# and dimple (it runs off the battery: no supply legs).
@@ -222,7 +252,7 @@ static func label_text(part: PlacedPart) -> String:
 		return part.def.net_label
 	if part.label != "":
 		# A job's fixed LOAD resistor shows its value too: "LOAD 22".
-		if part.def.sim_type == "resistor":
+		if part.def.sim_type == "resistor" or part.def.sim_type == "motor":
 			return "%s %s" % [part.label, Units.ohms(part.value)]
 		return part.label
 	if part.def.values.size() > 0:
@@ -240,9 +270,9 @@ static func label_text(part: PlacedPart) -> String:
 			"transformer":
 				return "%sV AC" % Units.num(part.value)
 		return str(part.value)
-	if part.def.sim_type == "diode" or part.def.sim_type == "opamp" or part.def.sim_type == "npn":
+	if part.def.sim_type in ["diode", "opamp", "npn", "pnp", "nmos"]:
 		return ""
-	if part.def.sim_type in ["timer", "dff", "counter", "mcu"]:
+	if part.def.sim_type in ["timer", "dff", "counter", "mcu", "srlatch", "mux", "shiftreg", "relay", "ldr", "thermistor"]:
 		return part.def.get_short_name()
 	if part.def.sim_type == "buffer":
 		return "BUF"  # fits its small triangle
@@ -257,6 +287,15 @@ static func label_anchor(def: PartDef) -> Dictionary:
 	if def.sim_type == "counter":
 		# Between Q0 and Q1, clear of the CLK tag on the left.
 		return {"center": Vector2(1.9, 2.0), "width": 2.4}
+	if def.sim_type == "shiftreg":
+		# Below the D and CLK tags on the left.
+		return {"center": Vector2(1.9, 5.5), "width": 2.4}
+	if def.sim_type == "mux":
+		return {"center": Vector2(2.0, 1.9), "width": 1.5}
+	if def.sim_type == "relay":
+		return {"center": Vector2(2.0, 2.0), "width": 1.6}
+	if def.sim_type == "motor":
+		return {"center": Vector2(2.0, 2.45), "width": 3.6}
 	match int(style(def)["shape"]):
 		Shape.AND:
 			return {"center": Vector2(1.95, 1.0), "width": 2.2}
@@ -274,8 +313,10 @@ static func label_anchor(def: PartDef) -> Dictionary:
 			return {"center": Vector2(-1.0, 0.0), "width": 0.9}
 		Shape.OUTPUT:
 			return {"center": Vector2(1.0, 0.0), "width": 0.9}
-		Shape.AXIAL:
+		Shape.AXIAL, Shape.BEAD:
 			return {"center": Vector2(2.0, -0.95), "width": 2.6}
+		Shape.LDR:
+			return {"center": Vector2(2.0, -1.5), "width": 2.6}
 		Shape.LED:
 			return {"center": Vector2(2.0, 1.05), "width": 2.2}
 		Shape.BATTERY:
@@ -384,8 +425,23 @@ static func pin_tags(def: PartDef) -> Array:
 			for o: Vector2i in def.pin_offsets:
 				spots.append(Vector2(0.55, o.y))
 			size = 6
-		"npn":
+		"npn", "nmos":
 			spots = [Vector2(1.05, 2.0), Vector2(2.0, 1.0), Vector2(2.0, 3.0)]
+		"pnp":
+			# Emitter on top (toward +), collector below.
+			spots = [Vector2(1.05, 2.0), Vector2(2.0, 3.0), Vector2(2.0, 1.0)]
+		"srlatch":
+			spots = [Vector2(0.6, 1.0), Vector2(0.6, 3.0), Vector2(3.4, 1.0), Vector2(3.4, 3.0)]
+			size = 6
+		"mux":
+			spots = [Vector2(0.75, 1.0), Vector2(0.75, 3.0), Vector2(2.0, 3.35), Vector2(3.4, 2.0)]
+			size = 6
+		"shiftreg":
+			spots = [Vector2(0.6, 1.0), Vector2(0.75, 3.0), Vector2(3.35, 1.0), Vector2(3.35, 3.0), Vector2(3.35, 5.0), Vector2(3.35, 7.0)]
+			size = 6
+		"relay":
+			spots = [Vector2(0.75, 1.0), Vector2(0.75, 3.0), Vector2(3.1, 1.0), Vector2(3.3, 3.0)]
+			size = 6
 		"opamp":
 			spots = [Vector2(1.2, 0.0), Vector2(1.2, 2.0)]  # inputs only
 			size = 12  # + and − are small glyphs in this font

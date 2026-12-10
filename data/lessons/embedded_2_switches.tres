@@ -1,0 +1,87 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_embedded_2"
+title = "Hall lamp"
+client_text = "Light the LED when switch A or switch B is on."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "5V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 5.0
+}, {
+"label": "A",
+"part": "signal",
+"pos": Vector2i(6, 7),
+"value": 5.0
+}, {
+"label": "B",
+"part": "signal",
+"pos": Vector2i(6, 11),
+"value": 5.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(24, 4)
+}, {
+"build": true,
+"label": "",
+"part": "mcu",
+"pos": Vector2i(12, 6)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{"kind": "led", "led": "LED", "level": 0, "max": 0.0005, "min": 0.0, "off": true}, {"kind": "led", "led": "LED", "level": 1, "max": 0.02, "min": 0.006}, {"kind": "led", "led": "LED", "level": 2, "max": 0.02, "min": 0.006}, {"kind": "led", "led": "LED", "level": 3, "max": 0.02, "min": 0.006}],
+"logic": {"analog": [], "inputs": ["A", "B"], "rows": [[0.0, 0.0], [0.0, 5.0], [5.0, 0.0], [5.0, 5.0]]},
+"supply": 5.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("resistor")
+par_tokens = 22
+
+[resource]
+script = ExtResource("1_lesson")
+id = "embedded_2"
+mode = "embedded"
+order = 2
+title = "Reading switches"
+summary = "digitalRead turns a pin into an input: the chip decides from its switches."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "part:mcu",
+"text": "The switches A and B go to the chip's P0 and P1. Code decides what the LED does: no gates needed."
+}, {
+"goal": {"kind": "code_open"},
+"highlight": "part:mcu",
+"text": "With PTR (V), select the chip and click it again to open its code."
+}, {
+"goal": {"contains": ["digitalRead"], "kind": "code"},
+"highlight": "code",
+"text": "digitalRead(pin) gives 1 if a pin is high, 0 if low. In loop() type:\n  digitalWrite(3, digitalRead(0) || digitalRead(1));\n|| is OR, && is AND, ! is NOT. Press DONE."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "resistor"},
+"highlight": "drawer:resistor",
+"text": "Stamp a resistor for the LED."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire A to P0 (top left), B to P1 (under it), P3 (top right) through the resistor to the LED's A, and the LED's K to ground."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Set the resistor so the lit current lands in the window (220 works). The spec steps through all four switch settings."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

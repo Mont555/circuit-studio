@@ -122,6 +122,38 @@ families = {
 "devices": PackedStringArray("loudspeaker", "foghorn", "alarm bell", "motor", "fan", "siren"),
 "templates": PackedStringArray("The signal is too weak to drive {client}'s {device}. Give it some muscle.", "{client}'s {device} needs real power from a small signal. An op-amp alone can't carry it.", "Drive {client}'s {device} at both signal levels. Mind the power readings!")
 },
+"high_side": {
+"devices": PackedStringArray("porch light", "standby lamp", "fridge light", "dashboard warning", "exit sign", "power-cut lamp"),
+"templates": PackedStringArray("{client}'s {device} must light while the signal is LOW and go dark when it's high.", "The signal on {client}'s {device} is upside down: lit at 0V, dark at full. Switch it from the top.", "{client} wants the {device} switched on the battery's + side, lit while SIG rests at 0V.")
+},
+"motor_switch": {
+"devices": PackedStringArray("desk fan", "toy car", "drill", "conveyor belt", "pump", "winch"),
+"templates": PackedStringArray("{client}'s {device} motor pulls more current than a small transistor can take. Switch it from the signal.", "The signal must run {client}'s {device} motor at full power, and stop it dead at 0V.", "{client} wants the {device} motor switched by the signal without burning anything out.")
+},
+"sensor_divider": {
+"devices": PackedStringArray("light meter", "greenhouse gauge", "dusk sensor", "oven gauge", "frost sensor", "sun tracker"),
+"templates": PackedStringArray("{client}'s {device} needs a sensor reading on OUT: one voltage for each condition in the spec.", "Turn the sensor into a voltage for {client}'s {device}. Check OUT at both levels.", "{client} wants the {device} to read the room as a voltage on OUT.")
+},
+"night_light,heat_alarm": {
+"devices": PackedStringArray("night light", "garden lamp", "fire alarm", "kettle warning", "stairwell light", "server room alarm", "incubator alarm"),
+"templates": PackedStringArray("{client}'s {device} must switch its LED on by itself when the sensor says so, and stay dark otherwise.", "No switch on {client}'s {device}: a sensor decides when the LED lights.", "{client} wants the {device} to watch the room and light up at the right moment.")
+},
+"relay_motor": {
+"devices": PackedStringArray("ceiling fan", "garage door", "water pump", "mill", "lift motor", "dough mixer"),
+"templates": PackedStringArray("{client}'s {device} runs off the mains. Let the little signal switch it, safely apart.", "The signal must start {client}'s mains-powered {device}. Keep the battery side well away from 230V.", "{client} wants the {device} on the mains switched from a 5V signal. A transistor can't stand those volts.")
+},
+"latch": {
+"devices": PackedStringArray("call button", "burglar alarm", "quiz buzzer", "parking sensor", "door chime", "machine stop lamp"),
+"templates": PackedStringArray("{client}'s {device}: S switches it on, R switches it off, and in between it must remember.", "Press S and {client}'s {device} stays on until R is pressed. Make it remember.", "{client} wants the {device} to hold its state between button presses.")
+},
+"shift4": {
+"devices": PackedStringArray("echo pedal", "parade float lights", "conveyor tracker", "message ticker", "train tracker", "bucket brigade"),
+"templates": PackedStringArray("{client}'s {device} must repeat A several ticks later. Pass it down the line.", "{client} wants the {device} to show what A did a few clock ticks ago.", "{client}'s {device} needs a long memory of A, one tick per step.")
+},
+"select": {
+"devices": PackedStringArray("radio dial", "camera switcher", "track switch", "speaker selector", "studio patch panel", "railway points"),
+"templates": PackedStringArray("{client}'s {device} picks one of two inputs: one switch chooses which reaches Y.", "One input steers {client}'s {device} between the other two. Match the table.", "{client} wants the {device} to pass along whichever input the selector picks.")
+},
 "rc_delay": {
 "devices": PackedStringArray("hand dryer", "stairwell light timer", "toaster", "lift door", "kettle", "camera flash"),
 "templates": PackedStringArray("{client}'s {device} needs a delay: OUT has to rise into the window on time.", "{client} wants the {device} to wait a moment before it acts. Time the voltage on OUT.", "{client}'s {device} reacts too fast. Slow it down to the window on the scope.")

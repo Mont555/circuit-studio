@@ -1,0 +1,85 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_hybrid_3"
+title = "Tank alarm"
+client_text = "Light the LED when the level sensor SIG reads high AND key A is on."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "9V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 9.0
+}, {
+"label": "SIG",
+"part": "signal",
+"pos": Vector2i(4, 12),
+"value": 7.0
+}, {
+"label": "A",
+"part": "signal",
+"pos": Vector2i(3, 18),
+"value": 9.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(30, 12)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{"kind": "led", "led": "LED", "level": 0, "max": 0.0005, "min": 0.0, "off": true}, {"kind": "led", "led": "LED", "level": 1, "max": 0.0005, "min": 0.0, "off": true}, {"kind": "led", "led": "LED", "level": 2, "max": 0.0005, "min": 0.0, "off": true}, {"kind": "led", "led": "LED", "level": 3, "max": 0.02, "min": 0.009}],
+"logic": {"analog": ["SIG"], "inputs": ["A", "SIG"], "rows": [[0.0, 2.0], [0.0, 7.0], [9.0, 2.0], [9.0, 7.0]]},
+"supply": 9.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 5
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("resistor", "resistor", "opamp", "and", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "hybrid_3"
+mode = "hybrid"
+order = 3
+title = "Analog into logic"
+summary = "A comparator turns a voltage into a clean 1 or 0 that gates can use."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "pin:signal:SIG:0",
+"text": "SIG is a voltage, 2V or 7V. A gate reads anything over half the battery as 1, but a real sensor drifts: a comparator gives a sharp edge where YOU choose."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "opamp"},
+"highlight": "drawer:opamp",
+"text": "Stamp an op-amp. As a comparator its OUT goes high when + is above -."
+}, {
+"goal": {"count": 2, "kind": "place", "part": "resistor"},
+"highlight": "drawer:resistor",
+"text": "Stamp two resistors for a reference divider."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "and"},
+"highlight": "drawer:and",
+"text": "Stamp an AND gate for the key."
+}, {
+"goal": {"count": 3, "kind": "place", "part": "resistor"},
+"highlight": "drawer:resistor",
+"text": "And one more resistor for the LED."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire SIG to the op-amp's +, the divider (+ through one resistor, the other to ground) into its -. OUT goes to one AND input, A to the other, and the AND's output through the resistor to the LED's A, the LED's K to ground."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Set the divider to put the threshold between 2V and 7V (two equal resistors give 4.5V), and the LED resistor for the current window."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

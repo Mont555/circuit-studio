@@ -1,0 +1,82 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_hybrid_2"
+title = "Hall heater"
+client_text = "Run the heater LOAD when key A or key B is on."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "9V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 9.0
+}, {
+"label": "A",
+"part": "signal",
+"pos": Vector2i(3, 10),
+"value": 9.0
+}, {
+"label": "B",
+"part": "signal",
+"pos": Vector2i(3, 16),
+"value": 9.0
+}, {
+"label": "LOAD",
+"part": "resistor",
+"pos": Vector2i(14, 2),
+"value": 100.0
+}])
+spec_type = "analog"
+spec = {
+"checks": [{"kind": "power", "level": 0, "load": "LOAD", "max": 0.001, "min": 0.0, "off": true}, {"kind": "power", "level": 1, "load": "LOAD", "max": 0.9, "min": 0.6}, {"kind": "power", "level": 2, "load": "LOAD", "max": 0.9, "min": 0.6}, {"kind": "power", "level": 3, "load": "LOAD", "max": 0.9, "min": 0.6}],
+"logic": {"analog": [], "inputs": ["A", "B"], "rows": [[0.0, 0.0], [0.0, 9.0], [9.0, 0.0], [9.0, 9.0]]},
+"supply": 9.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 3
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("or", "resistor", "npn")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "hybrid_2"
+mode = "hybrid"
+order = 2
+title = "Gate driver"
+summary = "A gate's output is weak: a transistor lets it switch a real load."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "part:resistor",
+"text": "The 100 ohm LOAD wants about 90 mA. A gate's output burns past 25 mA, so it can't run the heater straight."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "or"},
+"highlight": "drawer:or",
+"text": "The logic is easy: stamp an OR gate."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "npn"},
+"highlight": "drawer:npn",
+"text": "Stamp an NPN to do the heavy lifting."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "resistor"},
+"highlight": "drawer:resistor",
+"text": "And a resistor for its base, so the gate only gives a few mA."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire A and B into the OR, its output through the resistor to the NPN's base B. Battery + to the LOAD, the LOAD's other end to C, E to ground (GND, G)."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Set the base resistor (1k works): too big and the transistor won't switch fully on, too small and the gate burns."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

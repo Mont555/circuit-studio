@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="PartDef" format=3]
+
+[ext_resource type="Script" path="res://data/PartDef.gd" id="1_partdef"]
+
+[resource]
+script = ExtResource("1_partdef")
+id = "relay"
+display_name = "Relay"
+category = "analog"
+sim_type = "relay"
+pin_offsets = Array[Vector2i]([Vector2i(0, 1), Vector2i(0, 3), Vector2i(4, 1), Vector2i(4, 3)])
+pin_names = PackedStringArray("A1", "A2", "COM", "NO")
+chips = 20
+price = 4
+series_resistance = 150.0
+pull_in_current = 0.02
+max_current = 5.0
+body = Rect2i(0, 0, 4, 4)

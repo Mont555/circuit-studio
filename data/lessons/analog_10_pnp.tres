@@ -1,0 +1,72 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_10"
+title = "Porch light"
+client_text = "My porch light's controller pulls SIG low to mean ON. Light the LED at 0V, dark at 9V."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "9V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 9.0
+}, {
+"label": "SIG",
+"part": "signal",
+"pos": Vector2i(4, 12),
+"value": 9.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(20, 8)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{"kind": "led", "led": "LED", "level": 0, "max": 0.02, "min": 0.009}, {"kind": "led", "led": "LED", "level": 1, "max": 0.0005, "min": 0.0, "off": true}],
+"signal": {"label": "SIG", "levels": [0.0, 9.0]},
+"supply": 9.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("pnp", "resistor")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_10"
+mode = "analog"
+order = 10
+title = "High-side switch"
+summary = "A PNP transistor switches the + side: its base pulled low turns it on."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "pin:signal:SIG:0",
+"text": "This client's SIG works upside down: 0V means ON. An NPN switches on a high base, so here you want its mirror image: the PNP."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "pnp"},
+"highlight": "drawer:pnp",
+"text": "A PNP sits on the + side of the load. Its emitter E (top) goes to +, the load hangs off its collector C (bottom), and pulling its base B (left) BELOW the emitter turns it on. Stamp one."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "resistor"},
+"highlight": "drawer:resistor",
+"text": "Stamp a resistor for the LED."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire battery + to the PNP's E, its C through the resistor to the LED's A, the LED's K to ground (GND, G), and SIG to the base B. SIG's own resistance keeps the base current small."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Set the resistor so the lit current lands in the window. At 9V the base sits at the emitter's voltage and the PNP is off."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

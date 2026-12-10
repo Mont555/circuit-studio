@@ -1500,7 +1500,7 @@ static func _format_analog_spec(job: JobDef, live: SpecResult) -> String:
 		var watts := BoardPanel.power_in_watts(c)
 		var name := "[b][color=%s]%s[/color][/b]" % [SPEC_GOLD, BoardPanel.check_name(c)]
 		if c.has("level") and int(c["level"]) < levels.size():
-			name += "\n[font_size=7][color=%s]SIG %s V[/color][/font_size]" % [SPEC_SIG, Units.num(float(levels[int(c["level"])]))]
+			name += "\n[font_size=7][color=%s]%s[/color][/font_size]" % [SPEC_SIG, SpecChecker.level_name(job.spec, int(c["level"]))]
 		var now := "[color=%s]–[/color]" % SPEC_DIM
 		if live != null and i < live.checks.size():
 			var lc: Dictionary = live.checks[i]
@@ -1519,8 +1519,14 @@ static func _format_analog_spec(job: JobDef, live: SpecResult) -> String:
 		cells.append(_cell(_nobreak(now), bg))
 	var text := "[center]BATTERY [b][color=%s]%s[/color][/b]" % [SPEC_GOLD, Units.supply(float(job.spec.get("supply", 0.0)))]
 	if not levels.is_empty():
-		text += "\n%s [b][color=%s]%s V[/color][/b]" % [(job.spec["signal"] as Dictionary).get("label", "SIG"), SPEC_SIG,
-			" / ".join(levels.map(func(lv: Variant) -> String: return Units.num(float(lv))))]
+		var sig: Dictionary = job.spec["signal"]
+		var shown: Array = sig.get("names", []) if SpecChecker.is_env(job.spec) else \
+			levels.map(func(lv: Variant) -> String: return Units.num(float(lv)))
+		text += "\n%s [b][color=%s]%s%s[/color][/b]" % [sig.get("label", "SIG"), SPEC_SIG,
+			" / ".join(shown), "" if SpecChecker.is_env(job.spec) else " V"]
+	var aux := float(job.spec.get("aux_mains", 0.0))
+	if aux > 0.0:
+		text += "\nMAINS [b][color=%s]%s AC[/color][/b]" % [SPEC_GOLD, Units.supply(aux)]
 	return text + "[/center]\n[center][table=3]%s[/table][/center]" % "".join(cells)
 
 
@@ -1640,7 +1646,11 @@ static func _check_label(spec: Dictionary, c: Dictionary, label: String) -> Stri
 		return label
 	var levels: Array = (spec.get("signal", {}) as Dictionary).get("levels", [])
 	var i := int(c["level"])
-	return "%s @%sV" % [label, Units.num(float(levels[i]))] if i >= 0 and i < levels.size() else label
+	if i < 0 or i >= levels.size():
+		return label
+	if SpecChecker.is_env(spec):
+		return "%s @%s" % [label, ((spec["signal"] as Dictionary).get("names", []) as Array)[i]]
+	return "%s @%sV" % [label, Units.num(float(levels[i]))]
 
 
 ## Turns a scored test into the script TallyLog.play() performs.

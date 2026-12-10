@@ -29,6 +29,8 @@ var burnt_ids: Dictionary = {}
 var display_mask: int = 0
 ## LED current that shows full brightness.
 const LED_FULL_AMPS := 0.015
+## A motor spins its hub at full speed from this many volts across it.
+const MOTOR_FULL_VOLTS := 5.0
 
 var _backdrop: _Backdrop
 var _wires: _WireLayer
@@ -109,6 +111,8 @@ func _sync_parts(preview: Dictionary) -> void:
 			if analog != null and analog.solved:
 				glow = clampf(analog.current_of(part.id) / LED_FULL_AMPS, 0.0, 1.5)
 			view.set_light(glow, burnt_ids.has(part.id))
+		elif part.def.sim_type == "motor":
+			view.set_light(_motor_spin(part), burnt_ids.has(part.id))
 		elif part.def.sim_type == "display":
 			view.set_segments(display_mask)
 		# Keep draw order = schematic order.
@@ -126,6 +130,8 @@ func _sync_parts(preview: Dictionary) -> void:
 func show_frame(res: AnalogSolver.Result) -> void:
 	analog = res
 	for part: PlacedPart in editor.schematic.parts:
+		if part.def.sim_type == "motor" and _views.has(part.id):
+			(_views[part.id] as PartView).set_light(_motor_spin(part), burnt_ids.has(part.id))
 		if part.def.sim_type == "led" and _views.has(part.id):
 			var glow := 0.0
 			if res != null and res.solved:
@@ -133,6 +139,14 @@ func show_frame(res: AnalogSolver.Result) -> void:
 			(_views[part.id] as PartView).set_light(glow, burnt_ids.has(part.id))
 	_wires.queue_redraw()
 	_overlay.queue_redraw()
+
+
+## How fast a motor's hub spins (0..1): its current against what it draws straight
+## across MOTOR_FULL_VOLTS.
+func _motor_spin(part: PlacedPart) -> float:
+	if analog == null or not analog.solved:
+		return 0.0
+	return clampf(absf(analog.current_of(part.id)) * maxf(part.value, 1.0) / MOTOR_FULL_VOLTS, 0.0, 1.0)
 
 
 ## Relights the display parts only (the row playback; cheaper than refresh()).

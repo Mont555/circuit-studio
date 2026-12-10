@@ -324,7 +324,7 @@ func _try_display(family: String, tier: int, boss: bool, allow_repeat: bool) -> 
 # only scores more.
 
 const SEQUENCE_FAMILIES: Array[String] = ["toggle", "delay", "steps", "toggle_enable", "edge",
-	"count2", "shift2", "steps2", "pattern", "count_enable"]
+	"count2", "shift2", "steps2", "pattern", "count_enable", "shift4"]
 const CLOCK_LABEL := "CLK"
 ## Edge family variants: output from A now and P (A one tick ago).
 const EDGE_KINDS: Array[String] = ["rising", "falling", "held", "changed"]
@@ -491,6 +491,24 @@ func _try_sequence(family: String, tier: int, boss: bool, allow_repeat: bool) ->
 			parts.append(["and", "", 1, 2, 6])  # carry = A and Q0
 			parts.append(["xor", "", 6, 3, 7])  # D1 = carry xor Q1
 			parts.append(["dff", "", 7, 0, 3, 8])
+		"shift4":
+			# A long delay: Y is A from 3 or 4 ticks back (and Z, sometimes, another
+			# tap): one shift register, where flip-flops would need a chain.
+			var k := rng.randi_range(3, 4)
+			var taps: Array[int] = [k]
+			if rng.randf() < 0.5:
+				var other: Array[int] = [1, 2, 3, 4]
+				other.erase(k)
+				taps.append(other[rng.randi_range(0, other.size() - 1)])
+			variant = str(taps)
+			var q_nets := [4, 5, 6, 7]
+			for t in taps.size():
+				var y: Array[int] = []
+				for r in n:
+					y.append(_past(a, r, taps[t]))
+				outs.append(y)
+				q_nets[taps[t] - 1] = 2 + t
+			parts.append(["shiftreg", "", 1, 0, q_nets[0], q_nets[1], q_nets[2], q_nets[3]])
 		"steps", "steps2":
 			# The counter steps Q0..Q3; each output is on at some steps: one step is a
 			# counter pin, two neighbours an OR, all but one a NOT.
@@ -600,6 +618,157 @@ func _try_sequence(family: String, tier: int, boss: bool, allow_repeat: bool) ->
 	if not res.passed:
 		push_error("JobGenerator: %s's own build fails: %s %s" % [family, res.message, job.spec])
 		return null
+	_used[key] = true
+	return job
+
+
+# --- Chip jobs (SR latch, multiplexer, shift register) -------------------------------
+# Dealt as balance.chip_share of Digital's board, from balance.chip_families: latch
+# (an SR latch: S sets, R resets, no clock), shift4 (a sequence family, above) and
+# select (a multiplexer truth table). Each has a one-chip minimal build, checked
+# against the spec before the job is dealt.
+
+const CHIP_FAMILIES: Array[String] = ["latch", "shift4", "select"]
+
+
+## A chip job (balance.chip_families) in the difficulty window, or null.
+func _generate_chip(tier: int, boss: bool) -> JobDef:
+	var families: Array[String] = []
+	if not balance.chip_families.is_empty():
+		for f: String in balance.chip_families[clampi(tier - 1, 0, balance.chip_families.size() - 1)].split(","):
+			if f.strip_edges() != "":
+				families.append(f.strip_edges())
+	if families.is_empty():
+		return null
+	for allow_repeat: bool in [false, true]:
+		for attempt in 120:
+			var family := families[rng.randi_range(0, families.size() - 1)]
+			var job: JobDef
+			match family:
+				"latch":
+					job = _try_latch(tier, boss, allow_repeat)
+				"select":
+					job = _try_select(tier, boss, allow_repeat)
+				_:
+					job = _try_sequence(family, tier, boss, allow_repeat)
+			if job != null:
+				return job
+	return null
+
+
+## SR latch job: switches S and R step by step (no clock), Y lights once S is pressed
+## and stays lit until R is (or the other way round: the latch's /Q).
+func _try_latch(tier: int, boss: bool, allow_repeat: bool) -> JobDef:
+	var n := balance.gen_value(balance.sequence_rows, tier)
+	var inv := rng.randi_range(0, 1) == 1
+	var rows: Array = []
+	var held := 0
+	var seen_idle: Dictionary = {}  # output seen while S = R = 0
+	for r in n:
+		var pick := rng.randi_range(0, 4)
+		var sv := 1 if pick == 0 or pick == 1 else 0
+		var rv := 1 if pick == 2 else 0
+		if rv == 1:
+			held = 0
+		elif sv == 1:
+			held = 1
+		var y := held ^ int(inv)
+		if sv == 0 and rv == 0:
+			seen_idle[y] = true
+		rows.append([sv, rv, y])
+	# It must remember: with S and R both off, Y is seen both ways.
+	if seen_idle.size() < 2:
+		return null
+	var key := "latch|%s|%s" % [inv, rows]
+	if _used.has(key) and not allow_repeat:
+		return null
+	var job := _new_job(tier, boss, flavor.templates, "latch")
+	job.spec_type = "sequence"
+	job.spec = {"inputs": ["S", "R"], "clock": "", "outputs": ["Y"], "rows": rows}
+	job.fixed_parts = [{"part": "input", "pos": Vector2i(0, 0), "label": "S"},
+		{"part": "input", "pos": Vector2i(0, INPUT_GAP), "label": "R"},
+		{"part": "output", "pos": Vector2i(OUTPUT_X, INPUT_GAP / 2), "label": "Y"}]
+	job.reference_parts = PackedStringArray(["srlatch"])
+	job.par_parts = 1 + balance.gen_par_slack
+	if not _in_window(job):
+		return null
+	var build: Array = [["input", "S", 0], ["input", "R", 1], ["output", "Y", 2],
+		["srlatch", "", 0, 1, 3 if inv else 2, 2 if inv else 3]]
+	job.set_meta("sequence_reference", build)
+	var res := SpecChecker.check("sequence", job.spec, Netlist.from_parts(build))
+	if not res.passed:
+		push_error("JobGenerator: latch's own build fails: %s %s" % [res.message, job.spec])
+		return null
+	_used[key] = true
+	return job
+
+
+## Selector job: a 3-input truth table where one input picks which of the other two
+## reaches Y (maybe one of them, or Y, upside down). One multiplexer (and a NOT)
+## does it; gates alone take more (only dealt if they do).
+func _try_select(tier: int, boss: bool, allow_repeat: bool) -> JobDef:
+	var n := 3
+	var order: Array[int] = [0, 1, 2]
+	for i in range(2, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t := order[i]
+		order[i] = order[j]
+		order[j] = t
+	var d0 := order[0]
+	var d1 := order[1]
+	var sel := order[2]
+	# 0: plain, 1: D0 inverted, 2: D1 inverted, 3: Y inverted.
+	var twist := rng.randi_range(0, 3)
+	var f := 0
+	for r in 1 << n:
+		var a0 := input_bit(r, d0, n) ^ int(twist == 1)
+		var a1 := input_bit(r, d1, n) ^ int(twist == 2)
+		var y := (a1 if input_bit(r, sel, n) == 1 else a0) ^ int(twist == 3)
+		f |= y << r
+	var key := "select|%d" % f
+	if _used.has(key) and not allow_repeat:
+		return null
+	var parts: Array[String] = ["mux"]
+	# Nets: inputs A, B, C = 0, 1, 2; Y = 3; inside 4+.
+	var mux_ins := [d0, d1, sel]
+	var build: Array = []
+	for i in n:
+		build.append(["input", INPUT_NAMES[i], i])
+	build.append(["output", "Y", 3])
+	var mux_out := 3
+	if twist == 1 or twist == 2:
+		build.append(["not", "", mux_ins[twist - 1], 4])
+		mux_ins[twist - 1] = 4
+		parts.append("not")
+	elif twist == 3:
+		mux_out = 5
+		build.append(["not", "", 5, 3])
+		parts.append("not")
+	build.append(["mux", "", mux_ins[0], mux_ins[1], mux_ins[2], mux_out])
+	# Gates alone must take more parts, or the chip isn't the point.
+	var size: PackedInt32Array = _sizes(n, all_gates())["size"]
+	if size[f] <= parts.size():
+		return null
+	var job := _new_job(tier, boss, flavor.templates, "select")
+	var fixed: Array[Dictionary] = []
+	var rows: Array = []
+	for i in n:
+		fixed.append({"part": "input", "pos": Vector2i(0, i * INPUT_GAP), "label": INPUT_NAMES[i]})
+	fixed.append({"part": "output", "pos": Vector2i(OUTPUT_X, (n - 1) * INPUT_GAP / 2), "label": "Y"})
+	for r in 1 << n:
+		rows.append([input_bit(r, 0, n), input_bit(r, 1, n), input_bit(r, 2, n), (f >> r) & 1])
+	job.fixed_parts = fixed
+	job.spec = {"inputs": ["A", "B", "C"], "outputs": ["Y"], "rows": rows}
+	parts.sort()
+	job.reference_parts = PackedStringArray(parts)
+	job.par_parts = parts.size() + balance.gen_par_slack
+	if not _in_window(job):
+		return null
+	var res := SpecChecker.check("truth_table", job.spec, Netlist.from_parts(build))
+	if not res.passed:
+		push_error("JobGenerator: select's own build fails: %s %s" % [res.message, job.spec])
+		return null
+	job.set_meta("chip_reference", build)
 	_used[key] = true
 	return job
 

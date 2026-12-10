@@ -1,0 +1,65 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_digital_10"
+title = "Echo"
+client_text = "Repeat A on Y three ticks of CLK later."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 1)
+}, {
+"label": "CLK",
+"part": "input",
+"pos": Vector2i(0, 3)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(16, 5)
+}])
+spec_type = "sequence"
+spec = {
+"clock": "CLK",
+"inputs": ["A"],
+"outputs": ["Y"],
+"rows": [[1, 0], [0, 0], [1, 0], [1, 1], [0, 0], [0, 1], [1, 1], [0, 0]]
+}
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("shiftreg")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "digital_10"
+mode = "digital"
+order = 10
+title = "Shift register"
+summary = "A shift register passes its input down a line of flip-flops, one step a tick."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "Three ticks of delay would take three D flip-flops in a chain. A shift register is four of them in one chip."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "shiftreg"},
+"highlight": "drawer:shiftreg",
+"text": "On each rising CLK it takes D into Q0, Q0 moves to Q1, Q1 to Q2 and Q2 to Q3. Stamp one."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire A to D and CLK to CLK. Q0 is A one tick ago, Q1 two ticks, Q2 three: wire the right one to Y."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Each tick of the spec should match."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

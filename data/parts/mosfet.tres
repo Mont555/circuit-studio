@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="PartDef" format=3]
+
+[ext_resource type="Script" path="res://data/PartDef.gd" id="1_partdef"]
+
+[resource]
+script = ExtResource("1_partdef")
+id = "mosfet"
+display_name = "N-MOSFET"
+short_name = "MOSFET"
+category = "analog"
+sim_type = "nmos"
+pin_offsets = Array[Vector2i]([Vector2i(0, 2), Vector2i(2, 0), Vector2i(2, 4)])
+pin_names = PackedStringArray("G", "D", "S")
+chips = 15
+price = 3
+forward_voltage = 2.0
+series_resistance = 0.2
+max_current = 3.0
+body = Rect2i(0, 0, 4, 4)
+max_voltage = 60.0

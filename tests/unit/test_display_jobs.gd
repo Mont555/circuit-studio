@@ -113,6 +113,7 @@ func _gen(seed: int) -> TimingJobGenerator:
 	var b := balance.duplicate() as BalanceDef
 	b.display_share = PackedFloat32Array([1.0, 1.0, 1.0])
 	b.sequence_share = PackedFloat32Array([0.0])  # sequence jobs are rolled first
+	b.chip_share = PackedFloat32Array([0.0])  # chip jobs before those
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var gen := TimingJobGenerator.new(b, rng)

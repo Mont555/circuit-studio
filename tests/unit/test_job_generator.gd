@@ -187,7 +187,8 @@ func test_board_ignores_the_inventory() -> void:
 			for job: JobDef in run.board:
 				if job.spec_type == "truth_table":
 					for id: String in job.reference_parts:
-						assert_has(JobGenerator.all_gates(), id)
+						if id != "mux":  # select jobs (a chip job) are truth tables too
+							assert_has(JobGenerator.all_gates(), id)
 				for id: String in job.reference_parts:
 					missing = missing or not types.has(id)
 			run.board_rerolled = false
@@ -203,7 +204,8 @@ func test_every_family_has_its_own_flavor() -> void:
 	var flavor := load("res://data/job_flavor.tres") as JobFlavorDef
 	var families: Array[String] = ["truth_table"]
 	for table: PackedStringArray in [balance.analog_families, balance.timing_families, balance.digital_timing_families,
-			balance.display_families, balance.hybrid_families, balance.sequence_families, balance.embedded_families]:
+			balance.display_families, balance.hybrid_families, balance.sequence_families, balance.embedded_families,
+			balance.chip_families]:
 		for row: String in table:
 			for f: String in row.split(","):
 				if not families.has(f.strip_edges()):

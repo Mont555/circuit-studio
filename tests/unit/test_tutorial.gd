@@ -453,3 +453,193 @@ static func _part_at(s: JobSession, at: Vector2i) -> PlacedPart:
 		if p.pos == at and not p.def.is_label():
 			return p
 	return null
+
+
+# --- Lessons for the parts added after the mode split -------------------------------
+
+## Opens the chip's code, types `sketch`, closes it.
+static func _code(sketch: String) -> Array[Callable]:
+	var open := func(_s: JobSession, ui: Dictionary) -> void:
+		ui["code_open"] = true
+	var write := func(s: JobSession, ui: Dictionary) -> void:
+		ui["code_open"] = false
+		for p: PlacedPart in s.editor.schematic.parts:
+			if p.def.id == "mcu":
+				s.editor.set_code(p, sketch)
+	return [open, write]
+
+
+func test_play_analog_10() -> void:
+	# PNP at (14, 2): B (14,4), C (16,6), E (16,2). LED resistor (16,8)-(20,8).
+	var r := _play("analog_10", [
+		_place("pnp", Vector2i(14, 2)), _place("resistor", Vector2i(16, 8)), _tool(&"wire"),
+		_wire([Vector2i(0, 2), Vector2i(16, 2)]),
+		_wire([Vector2i(16, 6), Vector2i(16, 8)]),
+		_wire([Vector2i(4, 12), Vector2i(10, 12), Vector2i(10, 4), Vector2i(14, 4)]),
+		_gnd(Vector2i(24, 8)), _gnd(Vector2i(0, 6)),
+		_tool(&"pointer"), _value(Vector2i(16, 8), 470.0),
+		_test()])
+	_assert_finished(r, "analog_10")
+
+
+func test_play_analog_11() -> void:
+	# MOSFET at (14, 6): G (14,8), D (16,6), S (16,10). Motor (12,2)-(16,2).
+	var r := _play("analog_11", [
+		_place("mosfet", Vector2i(14, 6)), _tool(&"wire"),
+		_wire([Vector2i(0, 2), Vector2i(12, 2)]),
+		_wire([Vector2i(16, 2), Vector2i(16, 6)]),
+		_wire([Vector2i(4, 12), Vector2i(10, 12), Vector2i(10, 8), Vector2i(14, 8)]),
+		_gnd(Vector2i(16, 10)), _gnd(Vector2i(0, 6)),
+		_test()])
+	_assert_finished(r, "analog_11")
+
+
+func test_play_analog_12() -> void:
+	# LED resistor (4,2)-(8,2); NPN at (14, 8): B (14,10) C (16,8) E (16,12);
+	# base resistor (8,10)-(12,10); LDR (12,14)-(16,14).
+	var r := _play("analog_12", [
+		_place("ldr", Vector2i(12, 14)), _place("npn", Vector2i(14, 8)),
+		_place("resistor", Vector2i(4, 2)), _place("resistor", Vector2i(8, 10)), _tool(&"wire"),
+		_wire([Vector2i(0, 2), Vector2i(4, 2)]),
+		_wire([Vector2i(8, 2), Vector2i(12, 2)]),
+		_wire([Vector2i(16, 2), Vector2i(16, 8)]),
+		_wire([Vector2i(2, 2), Vector2i(2, 10), Vector2i(8, 10)]),
+		_wire([Vector2i(12, 10), Vector2i(14, 10)]),
+		_wire([Vector2i(12, 10), Vector2i(12, 14)]),
+		_gnd(Vector2i(16, 14)), _gnd(Vector2i(16, 12)), _gnd(Vector2i(0, 6)),
+		_tool(&"pointer"), _value(Vector2i(4, 2), 470.0), _value(Vector2i(8, 10), 47000.0),
+		_test()])
+	_assert_finished(r, "analog_12")
+
+
+func test_play_analog_13() -> void:
+	# NPN at (14, 8): B (14,10) C (16,8) E (16,12). Relay at (18, 2): A1 (18,3) A2 (18,5)
+	# COM (22,3) NO (22,5). MAINS L (28,4) N (28,8); motor (20,14)-(24,14).
+	var r := _play("analog_13", [
+		_place("relay", Vector2i(18, 2)), _place("npn", Vector2i(14, 8)), _tool(&"wire"),
+		_wire([Vector2i(0, 2), Vector2i(14, 2), Vector2i(14, 3), Vector2i(18, 3)]),
+		_wire([Vector2i(18, 5), Vector2i(16, 5), Vector2i(16, 8)]),
+		_wire([Vector2i(4, 12), Vector2i(10, 12), Vector2i(10, 10), Vector2i(14, 10)]),
+		_gnd(Vector2i(16, 12)), _gnd(Vector2i(0, 6)),
+		_wire([Vector2i(22, 3), Vector2i(28, 3), Vector2i(28, 4)]),
+		_wire([Vector2i(22, 5), Vector2i(22, 10), Vector2i(20, 10), Vector2i(20, 14)]),
+		_wire([Vector2i(24, 14), Vector2i(30, 14), Vector2i(30, 8), Vector2i(28, 8)]),
+		_test()])
+	_assert_finished(r, "analog_13")
+
+
+func test_play_digital_8() -> void:
+	# SR latch at (6, 0): S (6,1) R (6,3) Q (10,1) /Q (10,3).
+	var r := _play("digital_8", [
+		_place("srlatch", Vector2i(6, 0)), _tool(&"wire"),
+		_wire([Vector2i(0, 1), Vector2i(6, 1)]),
+		_wire([Vector2i(0, 3), Vector2i(6, 3)]),
+		_wire([Vector2i(10, 1), Vector2i(16, 1)]),
+		_test()])
+	_assert_finished(r, "digital_8")
+
+
+func test_play_digital_9() -> void:
+	# Mux at (6, 0): D0 (6,1) D1 (6,3) S (8,4) Y (10,2).
+	var r := _play("digital_9", [
+		_place("mux", Vector2i(6, 0)), _tool(&"wire"),
+		_wire([Vector2i(0, 1), Vector2i(6, 1)]),
+		_wire([Vector2i(0, 3), Vector2i(6, 3)]),
+		_wire([Vector2i(0, 6), Vector2i(8, 6), Vector2i(8, 4)]),
+		_wire([Vector2i(10, 2), Vector2i(16, 2)]),
+		_test()])
+	_assert_finished(r, "digital_9")
+
+
+func test_play_digital_10() -> void:
+	# Shift register at (6, 0): D (6,1) CLK (6,3) Q0 (10,1) Q1 (10,3) Q2 (10,5) Q3 (10,7).
+	var r := _play("digital_10", [
+		_place("shiftreg", Vector2i(6, 0)), _tool(&"wire"),
+		_wire([Vector2i(0, 1), Vector2i(6, 1)]),
+		_wire([Vector2i(0, 3), Vector2i(6, 3)]),
+		_wire([Vector2i(10, 5), Vector2i(16, 5)]),
+		_test()])
+	_assert_finished(r, "digital_10")
+
+
+func test_play_hybrid_2() -> void:
+	# OR at (8, 10): out (12,11); base resistor (12,11)-(16,11); NPN at (16, 9): B (16,11)
+	# C (18,9) E (18,13); LOAD (14,2)-(18,2).
+	var r := _play("hybrid_2", [
+		_place("or", Vector2i(8, 10)), _place("npn", Vector2i(16, 9)), _place("resistor", Vector2i(12, 11)),
+		_tool(&"wire"),
+		_wire([Vector2i(3, 10), Vector2i(8, 10)]),
+		_wire([Vector2i(3, 16), Vector2i(6, 16), Vector2i(6, 12), Vector2i(8, 12)]),
+		_wire([Vector2i(0, 2), Vector2i(14, 2)]),
+		_wire([Vector2i(18, 2), Vector2i(18, 9)]),
+		_gnd(Vector2i(18, 13)), _gnd(Vector2i(0, 6)),
+		_tool(&"pointer"), _value(Vector2i(12, 11), 1000.0),
+		_test()])
+	_assert_finished(r, "hybrid_2")
+
+
+func test_play_hybrid_3() -> void:
+	# Divider R1 (4,2)-(8,2), R2 (8,2)-(12,2); op-amp at (14, 10): + (14,10) - (14,12)
+	# OUT (18,11); AND at (20, 11): in (20,11) (20,13) out (24,12); LED resistor (24,12)-(28,12).
+	var r := _play("hybrid_3", [
+		_place("opamp", Vector2i(14, 10)), _place("resistor", Vector2i(4, 2)), _place("resistor", Vector2i(8, 2)),
+		_place("and", Vector2i(20, 11)), _place("resistor", Vector2i(24, 12)), _tool(&"wire"),
+		_wire([Vector2i(0, 2), Vector2i(4, 2)]),
+		_gnd(Vector2i(12, 2)), _gnd(Vector2i(0, 6)),
+		_wire([Vector2i(4, 12), Vector2i(4, 10), Vector2i(14, 10)]),
+		_wire([Vector2i(8, 2), Vector2i(8, 14), Vector2i(14, 14), Vector2i(14, 12)]),
+		_wire([Vector2i(18, 11), Vector2i(20, 11)]),
+		_wire([Vector2i(3, 18), Vector2i(18, 18), Vector2i(18, 13), Vector2i(20, 13)]),
+		_wire([Vector2i(28, 12), Vector2i(30, 12)]),
+		_gnd(Vector2i(34, 12)),
+		_tool(&"pointer"), _value(Vector2i(4, 2), 1000.0), _value(Vector2i(8, 2), 1000.0),
+		_value(Vector2i(24, 12), 470.0),
+		_test()])
+	_assert_finished(r, "hybrid_3")
+
+
+## Embedded lessons: chip at (12, 6), P0 (12,7) P1 (12,9) P3 (16,7); LED (24,4)-(28,4).
+func _play_embedded(id: String, sketch: String, inputs: Array[Callable]) -> void:
+	var actions: Array[Callable] = _code(sketch)
+	actions.append_array([_place("resistor", Vector2i(18, 7)), _tool(&"wire")])
+	actions.append_array(inputs)
+	actions.append_array([
+		_wire([Vector2i(16, 7), Vector2i(18, 7)]),
+		_wire([Vector2i(22, 7), Vector2i(22, 4), Vector2i(24, 4)]),
+		_gnd(Vector2i(28, 4)), _gnd(Vector2i(0, 6)),
+		_tool(&"pointer"), _value(Vector2i(18, 7), 220.0),
+		_test()])
+	_assert_finished(_play(id, actions), id)
+
+
+func test_play_embedded_2() -> void:
+	_play_embedded("embedded_2", "void loop() {\n\tdigitalWrite(3, digitalRead(0) || digitalRead(1));\n}\n", [
+		_wire([Vector2i(6, 7), Vector2i(12, 7)]),
+		_wire([Vector2i(6, 11), Vector2i(10, 11), Vector2i(10, 9), Vector2i(12, 9)])])
+
+
+func test_play_embedded_3() -> void:
+	_play_embedded("embedded_3", "void loop() {\n\tdigitalWrite(3, analogRead(1) > 767);\n}\n", [
+		_wire([Vector2i(6, 9), Vector2i(12, 9)])])
+
+
+func test_play_embedded_4() -> void:
+	_play_embedded("embedded_4", "void loop() {\n\tanalogWrite(3, 64 + digitalRead(0) * 191);\n}\n", [
+		_wire([Vector2i(6, 7), Vector2i(12, 7)])])
+
+
+## The analogRead lesson's point: digitalRead can't tell its two levels apart.
+func test_analog_read_lesson_needs_analog_read() -> void:
+	var l := _lesson("embedded_3")
+	var run := RunState.new(balance)
+	run.start_lesson(l)
+	var s := run.session
+	for p: PlacedPart in s.editor.schematic.parts:
+		if p.def.id == "mcu":
+			s.editor.set_code(p, "void loop() {\n\tdigitalWrite(3, digitalRead(1));\n}\n")
+	s.editor.place_part(PartLibrary.get_def("resistor"), Vector2i(18, 7))
+	for pts: Array in [[Vector2i(6, 9), Vector2i(12, 9)], [Vector2i(16, 7), Vector2i(18, 7)],
+			[Vector2i(22, 7), Vector2i(22, 4), Vector2i(24, 4)]]:
+		s.editor.add_wire(pts)
+	s.editor.place_part(PartLibrary.get_def("ground"), Vector2i(28, 4))
+	assert_false(SpecChecker.check_job(s.job, s.editor.netlist).passed)

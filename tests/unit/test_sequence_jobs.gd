@@ -12,6 +12,7 @@ var seq_only: BalanceDef
 func before_all() -> void:
 	seq_only = balance.duplicate() as BalanceDef
 	seq_only.sequence_share = PackedFloat32Array([1.0])
+	seq_only.chip_share = PackedFloat32Array([0.0])
 	var every := ",".join(JobGenerator.SEQUENCE_FAMILIES)
 	seq_only.sequence_families = PackedStringArray([every, every, every])
 
@@ -121,7 +122,7 @@ func test_jobs_need_memory() -> void:
 				stateful = true
 			seen[key] = str(row.slice(ins))
 		assert_true(stateful, "%s %s" % [job.id, job.spec])
-		assert_true(job.reference_parts.has("dff") or job.reference_parts.has("counter"), job.id)
+		assert_true(job.reference_parts.has("dff") or job.reference_parts.has("counter") or job.reference_parts.has("shiftreg"), job.id)
 
 
 func test_every_family_appears() -> void:
@@ -132,7 +133,9 @@ func test_every_family_appears() -> void:
 		var with_a := (job.spec["inputs"] as Array).size() > 0
 		var dffs := ids.count("dff")
 		var family := ""
-		if ids.has("counter"):
+		if ids.has("shiftreg"):
+			family = "shift4"
+		elif ids.has("counter"):
 			family = "steps" if outs == 1 else "steps2"
 		elif dffs == 1 and ids.size() == 1:
 			family = "delay" if with_a else "toggle"
@@ -193,6 +196,7 @@ func test_padding_never_earns_more_money() -> void:
 func balance_copy_all_tiers() -> BalanceDef:
 	var b := balance.duplicate() as BalanceDef
 	b.sequence_share = PackedFloat32Array([1.0])
+	b.chip_share = PackedFloat32Array([0.0])
 	return b
 
 

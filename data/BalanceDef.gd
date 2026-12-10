@@ -71,7 +71,10 @@ extends Resource
 
 @export_group("Analog jobs (index 0 = tier 1)")
 ## Job families per tier, comma separated: led, divider, two_leds, ladder, led_divider,
-## led_switch (needs an NPN), amplifier, comparator (need an op-amp).
+## led_switch (needs an NPN), amplifier, comparator (need an op-amp), zener_ref,
+## zener_led, heater, power_buffer, power_amp, high_side (PNP), motor_switch (MOSFET),
+## sensor_divider (LDR or thermistor), night_light (LDR + NPN), heat_alarm
+## (thermistor + NPN), relay_motor (relay + NPN, a mains motor).
 @export var analog_families: PackedStringArray = PackedStringArray()
 ## Difficulty: the fewest parts the spec needs (random in [min, max]).
 @export var analog_parts_min: PackedInt32Array = PackedInt32Array()
@@ -101,6 +104,16 @@ extends Resource
 ## as a fraction either side of the target (0.2 = target ±20%).
 @export var analog_loads: PackedFloat32Array = PackedFloat32Array([22.0, 47.0, 100.0])
 @export var analog_power_tol: PackedFloat32Array = PackedFloat32Array([0.3, 0.2, 0.15])
+## motor_switch: the client's battery motors (ohms). Only those drawing more than an
+## NPN takes and less than the battery gives are dealt.
+@export var motor_ohms: PackedFloat32Array = PackedFloat32Array([6.0, 8.0, 10.0, 12.0, 15.0, 22.0])
+## relay_motor: the client's mains motors (ohms).
+@export var mains_motor_ohms: PackedFloat32Array = PackedFloat32Array([150.0, 230.0, 330.0, 470.0])
+## Sensor jobs: the two amounts of light / heat (0..1) the job is checked at.
+@export var sensor_levels: PackedFloat32Array = PackedFloat32Array([0.2, 0.8])
+## Night light / heat alarm: the base must get this many times the current the LED
+## needs / gain to saturate the transistor.
+@export var sensor_drive_margin: float = 1.5
 ## Analog jobs' base chips / mult (analog parts score fewer chips than gates).
 @export var analog_base_chips: PackedInt32Array = PackedInt32Array()
 @export var analog_base_mult: PackedInt32Array = PackedInt32Array()
@@ -191,6 +204,11 @@ extends Resource
 @export var sequence_families: PackedStringArray = PackedStringArray()
 ## Clock ticks (spec rows) per job.
 @export var sequence_rows: PackedInt32Array = PackedInt32Array()
+## Chance per tier that a Digital board slot is a chip job (SR latch, multiplexer,
+## shift register; rolled before sequence jobs), and its families per tier, comma
+## separated (JobGenerator.CHIP_FAMILIES: latch, shift4, select).
+@export var chip_share: PackedFloat32Array = PackedFloat32Array()
+@export var chip_families: PackedStringArray = PackedStringArray()
 ## Difficulty steps (JobDef.get_difficulty kind "sequence").
 @export var sequence_difficulty_steps: PackedInt32Array = PackedInt32Array()
 

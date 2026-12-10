@@ -264,7 +264,7 @@ func loose_pins() -> Dictionary:
 	# Gates and the digital chips run off the battery without supply pins
 	# (AnalogSolver), so with one on the canvas the battery's + is in use.
 	var powers_chips := schematic.parts.any(func(p: PlacedPart) -> bool:
-		return DigitalSolver.is_gate(p.def.sim_type) or p.def.sim_type in ["dff", "counter", "mcu"])
+		return DigitalSolver.is_logic_part(p.def.sim_type) or p.def.sim_type == "mcu")
 	for lp: Dictionary in found:
 		var part := schematic.get_part(int(lp["part_id"]))
 		if part.def.sim_type == "display" or part.def.sim_type == "mcu":

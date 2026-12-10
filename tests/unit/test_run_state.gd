@@ -336,8 +336,8 @@ func test_drawer_shows_every_part_of_the_mode() -> void:
 ## User decision: the drawer is grouped (gates, chips, passives, semiconductors).
 func test_drawer_order() -> void:
 	var ids: Array = RunState.drawer_parts("digital").map(func(d: PartDef) -> String: return d.id)
-	assert_eq(ids, ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "timer555", "dff", "counter",
-		"resistor", "capacitor"])
+	assert_eq(ids, ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "timer555", "dff", "srlatch", "counter",
+		"shiftreg", "mux", "resistor", "capacitor"])
 	for id: String in RunState.DRAWER_ORDER:
 		assert_not_null(PartLibrary.get_def(id), "%s is a part" % id)
 	for m: String in RunState.MODES:

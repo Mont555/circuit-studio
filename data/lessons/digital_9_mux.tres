@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_digital_9"
+title = "Source select"
+client_text = "Y shows A while S is off and B while S is on."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "A",
+"part": "input",
+"pos": Vector2i(0, 1)
+}, {
+"label": "B",
+"part": "input",
+"pos": Vector2i(0, 3)
+}, {
+"label": "S",
+"part": "input",
+"pos": Vector2i(0, 6)
+}, {
+"label": "Y",
+"part": "output",
+"pos": Vector2i(16, 2)
+}])
+spec_type = "truth_table"
+spec = {
+"inputs": ["A", "B", "S"],
+"outputs": ["Y"],
+"rows": [[0, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 1, 1, 1], [1, 0, 0, 1], [1, 0, 1, 0], [1, 1, 0, 1], [1, 1, 1, 1]]
+}
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("mux")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "digital_9"
+mode = "digital"
+order = 9
+title = "Multiplexer"
+summary = "A multiplexer picks one of two inputs: a whole gate tree in one chip."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "Built from gates this takes four: two ANDs, a NOT and an OR. One chip does it."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "mux"},
+"highlight": "drawer:mux",
+"text": "The multiplexer (MUX) passes D0 to Y while S is low, and D1 while S is high. Stamp one."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire A to D0, B to D1, S to the S pin on the chip's bottom edge, and Y to Y."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Check the truth table."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. Wire constants or inputs to D0/D1 and a mux makes any function of S."
+}])

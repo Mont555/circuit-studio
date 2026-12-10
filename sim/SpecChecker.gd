@@ -158,7 +158,8 @@ static func _check_sequence(spec: Dictionary, netlist: Netlist) -> SpecResult:
 		if row.size() != in_labels.size() + out_labels.size():
 			push_error("SpecChecker: sequence row %d has the wrong length" % r)
 			continue
-		var inputs: Dictionary = {clock: 0}
+		# A job with no clock ("clock": "", SR latch jobs) just steps its inputs.
+		var inputs: Dictionary = {clock: 0} if clock != "" else {}
 		for k in in_labels.size():
 			inputs[str(in_labels[k])] = int(row[k])
 		s = DigitalSolver.settle(netlist, inputs, state, last)
@@ -188,10 +189,11 @@ static func _check_sequence(spec: Dictionary, netlist: Netlist) -> SpecResult:
 		result.rows.append({"inputs": shown, "expected": expected, "actual": actual, "ok": ok,
 			"settled": last.settled, "short": last.has_short()})
 		# The tick: CLK rises.
-		inputs[clock] = 1
-		s = DigitalSolver.settle(netlist, inputs, state, last)
-		state = s["state"]
-		last = s["result"]
+		if clock != "":
+			inputs[clock] = 1
+			s = DigitalSolver.settle(netlist, inputs, state, last)
+			state = s["state"]
+			last = s["result"]
 
 	result.accuracy = float(ok_rows) / float(rows.size())
 	result.passed = ok_rows == rows.size()
@@ -228,7 +230,8 @@ static func readings_of(netlist: Netlist, source_volts: Dictionary = {}) -> Dict
 			"led":
 				if label != "":
 					leds[label] = res.current_of(int(e["part_id"]))
-			"resistor":
+			"resistor", "motor":
+				# Labelled loads: a job's LOAD resistor, the client's MOTOR.
 				if label != "":
 					var i := res.current_of(int(e["part_id"]))
 					loads[label] = i * i * float(e["value"])
@@ -320,12 +323,31 @@ static func level_text(spec: Dictionary, check: Dictionary) -> String:
 		return ""
 	if spec.has("logic"):
 		return row_text(spec, int(check["level"]))
+	var name := level_name(spec, int(check["level"]))
+	if name == "" or is_env(spec):
+		return name
+	var sig: Dictionary = spec.get("signal", {})
+	return "%s at %s" % [sig.get("label", "SIG"), name.trim_prefix(str(sig.get("label", "SIG")) + " ")]
+
+
+## True if the spec's "signal" is the surroundings a sensor reads (LIGHT, HEAT), not
+## a signal source: {"label": "LIGHT", "levels": [amounts 0..1], "env": true,
+## "names": ["BRIGHT", "DARK"]}. Its levels go to AnalogSolver by label.
+static func is_env(spec: Dictionary) -> bool:
+	return bool((spec.get("signal", {}) as Dictionary).get("env", false))
+
+
+## A signal level as shown: "SIG 5 V", or for the surroundings "LIGHT DARK"; "" if
+## there is no such level.
+static func level_name(spec: Dictionary, i: int) -> String:
 	var sig: Dictionary = spec.get("signal", {})
 	var levels: Array = sig.get("levels", [])
-	var i := int(check["level"])
 	if i < 0 or i >= levels.size():
 		return ""
-	return "%s at %s" % [sig.get("label", "SIG"), Units.supply(float(levels[i]))]
+	var names: Array = sig.get("names", [])
+	if i < names.size():
+		return "%s %s" % [sig.get("label", "SIG"), names[i]]
+	return "%s %s" % [sig.get("label", "SIG"), Units.supply(float(levels[i]))]
 
 
 ## spec: {"supply": 9.0, "checks": [

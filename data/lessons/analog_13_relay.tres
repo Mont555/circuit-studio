@@ -1,0 +1,79 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_13"
+title = "Pump switch"
+client_text = "Switch my MAINS pump MOTOR from SIG: off at 0V, running at 5V."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "9V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 9.0
+}, {
+"label": "SIG",
+"part": "signal",
+"pos": Vector2i(4, 12),
+"value": 5.0
+}, {
+"label": "MAINS",
+"part": "mains",
+"pos": Vector2i(28, 4),
+"value": 230.0
+}, {
+"label": "MOTOR",
+"part": "motor",
+"pos": Vector2i(20, 14),
+"value": 230.0
+}])
+spec_type = "analog"
+spec = {
+"aux_mains": 230.0,
+"checks": [{"kind": "power", "level": 0, "load": "MOTOR", "max": 0.001, "min": 0.0, "off": true}, {"kind": "power", "level": 1, "load": "MOTOR", "max": 280.0, "min": 180.0}],
+"signal": {"label": "SIG", "levels": [0.0, 5.0]},
+"supply": 9.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 2
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("npn", "relay")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_13"
+mode = "analog"
+order = 13
+title = "Relay"
+summary = "A relay's coil works a contact: a small circuit switches a separate, bigger one."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "part:mains",
+"text": "This motor runs off the MAINS, a separate supply at 230V. A transistor in that loop would burn, and nothing of the battery side should touch it."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "relay"},
+"highlight": "drawer:relay",
+"text": "A relay is a switch worked by a magnet: current through its coil (A1, A2 on the left) pulls its contact closed, joining COM to NO (on the right). Coil and contact never touch electrically. Stamp one."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "npn"},
+"highlight": "drawer:npn",
+"text": "SIG can't give the coil its 20 mA pull-in current alone: stamp an NPN to drive it."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Coil side: battery + to A1, A2 to the NPN's C, its E to ground, SIG to its base. Contact side: MAINS L to COM, NO to the motor, the motor's other pin back to MAINS N."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "The spec reads the motor's power at both SIG levels."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

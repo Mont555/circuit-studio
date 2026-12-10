@@ -15,7 +15,17 @@ extends JobGenerator
 const MAX_NET := 3
 const LED_ID := "led"
 const FAMILIES := ["led", "divider", "two_leds", "ladder", "led_divider", "led_switch", "amplifier",
-	"comparator", "zener_ref", "zener_led", "heater", "power_buffer", "power_amp"]
+	"comparator", "zener_ref", "zener_led", "heater", "power_buffer", "power_amp",
+	"high_side", "motor_switch", "sensor_divider", "night_light", "heat_alarm", "relay_motor"]
+## Families whose minimal build is checked against the spec (a solve per level)
+## before the job is dealt: their windows come from formulas that a wrong guess
+## (a base left floating, a relay not pulling in) would break.
+const VERIFIED_FAMILIES := ["high_side", "motor_switch", "sensor_divider", "night_light", "heat_alarm", "relay_motor"]
+## The client's motor (spec "power" checks read it like a LOAD).
+const MOTOR_LABEL := "MOTOR"
+## relay_motor: the mains and its motor, to the right of the battery side.
+const MAINS_POS := Vector2i(28, 4)
+const MAINS_MOTOR_POS := Vector2i(20, 14)
 const SIGNAL_LABEL := "SIG"
 ## The fixed resistor power jobs deliver into (spec "power" checks read it).
 const LOAD_LABEL := "LOAD"
@@ -100,6 +110,18 @@ func _try_family(family: String, tier: int, boss: bool, want: int, allow_repeat:
 			plan = _plan_power(v, tier, false)
 		"power_amp":
 			plan = _plan_power(v, tier, true)
+		"high_side":
+			plan = _plan_high_side(v, tier)
+		"motor_switch":
+			plan = _plan_motor_switch(v, tier)
+		"sensor_divider":
+			plan = _plan_sensor_divider(v, tier)
+		"night_light":
+			plan = _plan_sensor_switch(v, tier, "ldr")
+		"heat_alarm":
+			plan = _plan_sensor_switch(v, tier, "thermistor")
+		"relay_motor":
+			plan = _plan_relay_motor(v, tier)
 	if plan.is_empty() or int(plan["parts"]) != want:
 		return null
 	var key := "%s|%s|%s" % [family, v, plan["key"]]
@@ -108,6 +130,8 @@ func _try_family(family: String, tier: int, boss: bool, want: int, allow_repeat:
 	plan["family"] = family
 	var job := _make_analog_job(tier, boss, v, plan)
 	if not _in_window(job):
+		return null
+	if VERIFIED_FAMILIES.has(family) and not SpecChecker.check_analog(job.spec, reference_readings(job)).passed:
 		return null
 	_used[key] = true
 	return job
@@ -398,6 +422,184 @@ func _plan_zener_ref(tier: int) -> Dictionary:
 		"leds": [], "probes": ["OUT"], "key": "z%.1f" % vz}
 
 
+## High-side switch: the LED is lit while SIG sits at 0 V and dark while SIG is at
+## the battery's voltage. A PNP does it in one: emitter on +, base on SIG (whose own
+## resistance limits the base current), collector -> resistor -> LED -> ground.
+## TODO(design): an NPN shunting the LED (resistor from +, NPN across the LED) passes
+## with as many parts; it wastes current while the LED is off, which no check sees.
+func _plan_high_side(v: float, tier: int) -> Dictionary:
+	var pnp := PartLibrary.get_def("pnp")
+	var sig := PartLibrary.get_def("signal")
+	var w := _led_window(tier)
+	var lo: float = w["lo"]
+	var hi: float = w["hi"]
+	var ib := (v - pnp.forward_voltage) / (sig.series_resistance + pnp.series_resistance)
+	if pnp.gain * ib < hi * 1.2:
+		return {}
+	var head := v - _led.forward_voltage - pnp.saturation_voltage
+	if head <= 0.0:
+		return {}
+	var extra := _led.series_resistance + AnalogSolver.SAT_RESISTANCE
+	var r := _find_range(head / hi - extra, head / lo - extra)
+	if r.is_empty():
+		return {}
+	var off := balance.analog_off_ma / 1000.0
+	return {"parts": int(r["k"]) + 1, "active": ["pnp"], "signal": [0.0, v],
+		"build": [["pnp", "s", "c", "+"], ["r", "c", "a", r["recipe"]], ["led", "a", "0", "LED"]],
+		"checks": [{"kind": "led", "led": "LED", "min": lo, "max": hi, "level": 0},
+			{"kind": "led", "led": "LED", "min": 0.0, "max": off, "level": 1, "off": true}],
+		"leds": ["LED"], "probes": [], "key": "hs%.4f" % float(w["center"])}
+
+
+## Motor switch: SIG runs the client's MOTOR, which draws more than an NPN takes. A
+## MOSFET switches it: gate on SIG (it draws nothing), drain on the motor, source to
+## ground. The power window comes off the simulated build.
+func _plan_motor_switch(v: float, tier: int) -> Dictionary:
+	var fet := PartLibrary.get_def("mosfet")
+	var npn := PartLibrary.get_def("npn")
+	var bat := PartLibrary.get_def("battery")
+	var fits: Array[float] = []
+	for rm: float in balance.motor_ohms:
+		var amps := v / (rm + fet.series_resistance)
+		if amps > npn.max_current * 1.1 and amps < bat.max_current * 0.9 and amps < fet.max_current:
+			fits.append(rm)
+	if fits.is_empty() or balance.analog_signal_high <= fet.forward_voltage + 0.5:
+		return {}
+	var rm := fits[rng.randi_range(0, fits.size() - 1)]
+	var amps := v / (rm + fet.series_resistance)
+	var p := amps * amps * rm
+	var f := balance.gen_float(balance.analog_power_tol, tier)
+	return {"parts": 1, "active": ["mosfet"], "signal": [0.0, balance.analog_signal_high], "motor": rm,
+		"build": [["mosfet", "s", "m", "0"], ["motor", "+", "m", rm, MOTOR_LABEL]],
+		"checks": [{"kind": "power", "load": MOTOR_LABEL, "min": 0.0, "max": balance.hybrid_off_watts, "level": 0, "off": true},
+			{"kind": "power", "load": MOTOR_LABEL, "min": p * (1.0 - f), "max": p * (1.0 + f), "level": 1}],
+		"leds": [], "probes": [], "key": "m%d" % roundi(rm)}
+
+
+## The surroundings a sensor reads, as a spec signal: LIGHT (BRIGHT then DARK) for an
+## LDR, HEAT (COLD then HOT) for a thermistor. Level 0 is the one the client's
+## device rests at.
+func _env_signal(kind: String) -> Dictionary:
+	var lo := balance.sensor_levels[0]
+	var hi := balance.sensor_levels[1]
+	if kind == "ldr":
+		return {"label": "LIGHT", "levels": [hi, lo], "names": ["BRIGHT", "DARK"]}
+	return {"label": "HEAT", "levels": [lo, hi], "names": ["COLD", "HOT"]}
+
+
+## Sensor divider: OUT must read one voltage at each level of the surroundings. The
+## sensor and one resistor divide the battery: the sensor on the bottom (an LDR, OUT
+## rises as it darkens) or the top (a thermistor, OUT rises as it warms).
+func _plan_sensor_divider(v: float, tier: int) -> Dictionary:
+	var kind: String = ["ldr", "thermistor"][rng.randi_range(0, 1)]
+	var sensor := PartLibrary.get_def(kind)
+	var env := _env_signal(kind)
+	var tol := balance.gen_float(balance.analog_volt_tol, tier)
+	var kit: Array = _nets[1]
+	var r: float = kit[rng.randi_range(0, kit.size() - 1)][0]
+	var targets: Array[float] = []
+	for amount: Variant in env["levels"]:
+		var rs := AnalogSolver.sensor_ohms(sensor, float(amount))
+		var out := v * rs / (r + rs) if kind == "ldr" else v * r / (r + rs)
+		targets.append(snappedf(out, 0.01))
+	# Both readings well inside the battery and far enough apart to tell.
+	if targets[0] < 0.5 or targets[1] > v - 0.5 or targets[1] - targets[0] < 4.0 * tol:
+		return {}
+	var build: Array = [["probe", "o", "", "OUT"]]
+	if kind == "ldr":
+		build.append_array([["r", "+", "o", r], [kind, "o", "0"]])
+	else:
+		build.append_array([[kind, "+", "o"], ["r", "o", "0", r]])
+	return {"parts": 2, "active": [kind], "env": env,
+		"build": build,
+		"checks": [{"kind": "voltage", "probe": "OUT", "target": targets[0], "tol": tol, "level": 0},
+			{"kind": "voltage", "probe": "OUT", "target": targets[1], "tol": tol, "level": 1}],
+		"leds": [], "probes": ["OUT"], "key": "%s%d" % [kind, roundi(r)]}
+
+
+## Night light (LDR) / heat alarm (thermistor): the LED dark at rest, lit in a
+## current window when it gets dark / hot. The sensor and a bias resistor divide the
+## battery into an NPN's base (the sensor on the bottom for dark, on top for hot), so
+## the base sits under a diode drop at rest and drives the transistor into
+## saturation at the other level; the LED has its own resistor on the collector.
+func _plan_sensor_switch(v: float, tier: int, kind: String) -> Dictionary:
+	var npn := PartLibrary.get_def("npn")
+	var sensor := PartLibrary.get_def(kind)
+	var env := _env_signal(kind)
+	var w := _led_window(tier)
+	var lo: float = w["lo"]
+	var hi: float = w["hi"]
+	var head := v - _led.forward_voltage - npn.saturation_voltage
+	if head <= 0.0:
+		return {}
+	var extra := _led.series_resistance + AnalogSolver.SAT_RESISTANCE
+	var led_r := _find_range(head / hi - extra, head / lo - extra)
+	if led_r.is_empty():
+		return {}
+	var rest := AnalogSolver.sensor_ohms(sensor, float(env["levels"][0]))
+	var act := AnalogSolver.sensor_ohms(sensor, float(env["levels"][1]))
+	var bias: Dictionary = {}
+	for k in range(1, MAX_NET + 1):
+		var fits: Array = []
+		for e: Array in _nets[k]:
+			var rb: float = e[0]
+			# Base node's Thevenin voltage and resistance with the sensor at `rs`.
+			var at := func(rs: float) -> Array[float]:
+				var bottom := rs if kind == "ldr" else rb
+				var top := rb if kind == "ldr" else rs
+				return [v * bottom / (top + bottom), top * bottom / (top + bottom)]
+			var off: Array[float] = at.call(rest)
+			var on: Array[float] = at.call(act)
+			var ib := (on[0] - npn.forward_voltage) / (on[1] + npn.series_resistance)
+			if off[0] < npn.forward_voltage - 0.1 and npn.gain * ib >= hi * balance.sensor_drive_margin:
+				fits.append(e)
+		if not fits.is_empty():
+			var pick: Array = fits[rng.randi_range(0, fits.size() - 1)]
+			bias = {"k": k, "recipe": pick[1]}
+			break
+	if bias.is_empty():
+		return {}
+	var build: Array = [["r", "+", "a", led_r["recipe"]], ["led", "a", "c", "LED"], ["npn", "b", "c", "0"]]
+	if kind == "ldr":
+		build.append_array([["r", "+", "b", bias["recipe"]], [kind, "b", "0"]])
+	else:
+		build.append_array([[kind, "+", "b"], ["r", "b", "0", bias["recipe"]]])
+	var off_ma := balance.analog_off_ma / 1000.0
+	return {"parts": int(led_r["k"]) + int(bias["k"]) + 2, "active": ["npn", kind], "env": env, "build": build,
+		"checks": [{"kind": "led", "led": "LED", "min": 0.0, "max": off_ma, "level": 0, "off": true},
+			{"kind": "led", "led": "LED", "min": lo, "max": hi, "level": 1}],
+		"leds": ["LED"], "probes": [], "key": "%s%.4f" % [kind, float(w["center"])]}
+
+
+## Relay motor: SIG switches the client's MAINS motor. Nothing on the battery side
+## may touch the mains (a transistor there burns at the mains' volts), so a relay
+## does: its coil is driven from the battery by an NPN on SIG (SIG alone can't pull
+## it in), its contact closes the motor's mains loop. The power window comes off the
+## simulated build.
+func _plan_relay_motor(v: float, tier: int) -> Dictionary:
+	var relay := PartLibrary.get_def("relay")
+	var npn := PartLibrary.get_def("npn")
+	var sig := PartLibrary.get_def("signal")
+	# The transistor must give the coil its pull-in current: as much as the base allows,
+	# as much as the coil lets through.
+	var ib := (balance.analog_signal_high - npn.forward_voltage) / (sig.series_resistance + npn.series_resistance)
+	var coil := minf(npn.gain * ib, (v - npn.saturation_voltage) / relay.series_resistance)
+	if coil < relay.pull_in_current * 1.2:
+		return {}
+	var rm: float = balance.mains_motor_ohms[rng.randi_range(0, balance.mains_motor_ohms.size() - 1)]
+	var amps := balance.mains_volts / (rm + AnalogSolver.RELAY_CONTACT_R)
+	if amps > relay.max_current * 0.8:
+		return {}
+	var p := amps * amps * rm
+	var f := balance.gen_float(balance.analog_power_tol, tier)
+	return {"parts": 2, "active": ["npn", "relay"], "signal": [0.0, balance.analog_signal_high], "motor": rm,
+		"aux_mains": balance.mains_volts,
+		"build": [["npn", "s", "k", "0"], ["relay", "+", "k", "L", "m"], ["motor", "m", "N", rm, MOTOR_LABEL]],
+		"checks": [{"kind": "power", "load": MOTOR_LABEL, "min": 0.0, "max": balance.hybrid_off_watts, "level": 0, "off": true},
+			{"kind": "power", "load": MOTOR_LABEL, "min": p * (1.0 - f), "max": p * (1.0 + f), "level": 1}],
+		"leds": [], "probes": [], "key": "rm%d" % roundi(rm)}
+
+
 ## Fewest-resistor divider with Vout / V in [lo, hi]:
 ## {"parts": int, "top": recipe, "bottom": recipe} or {}.
 static func _find_divider(lo: float, hi: float) -> Dictionary:
@@ -437,6 +639,18 @@ func _make_analog_job(tier: int, boss: bool, v: float, plan: Dictionary) -> JobD
 	if not levels.is_empty():
 		job.spec["signal"] = {"label": SIGNAL_LABEL, "levels": levels}
 		fixed.append({"part": "signal", "pos": SIGNAL_POS, "label": SIGNAL_LABEL, "value": float(levels.back())})
+	if plan.has("env"):
+		# The surroundings a sensor reads: no part on the canvas, every sensor sees it.
+		var env: Dictionary = (plan["env"] as Dictionary).duplicate(true)
+		env["env"] = true
+		job.spec["signal"] = env
+	if plan.has("aux_mains"):
+		# A second supply on the client's side (relay jobs): the mains and its motor.
+		job.spec["aux_mains"] = float(plan["aux_mains"])
+		fixed.append({"part": "mains", "pos": MAINS_POS, "label": "MAINS", "value": float(plan["aux_mains"])})
+		fixed.append({"part": "motor", "pos": MAINS_MOTOR_POS, "label": MOTOR_LABEL, "value": float(plan["motor"])})
+	elif plan.has("motor"):
+		fixed.append({"part": "motor", "pos": LOAD_POS, "label": MOTOR_LABEL, "value": float(plan["motor"])})
 	var leds: Array = plan["leds"]
 	for i in leds.size():
 		fixed.append({"part": "led", "pos": LED_POS[i], "label": leds[i]})
@@ -501,8 +715,13 @@ static func _reference_readings_at(job: JobDef, signal_volts: float, inputs: Dic
 	var led_ids: Dictionary = {}
 	var loads: Dictionary = {}  # label -> [part id, ohms]
 	var next_id := 1
-	if job.spec.has("signal"):
+	var env := SpecChecker.is_env(job.spec)
+	if job.spec.has("signal") and not env:
 		circuit.add("source", node.call("s"), -1, signal_volts, PartLibrary.get_def("signal"), next_id)
+		next_id += 1
+	if job.spec.has("aux_mains"):
+		# The client's mains: its own loop between "L" and "N", not the battery's ground.
+		circuit.add("mains", node.call("L"), node.call("N"), float(job.spec["aux_mains"]), PartLibrary.get_def("mains"), next_id)
 		next_id += 1
 	for name: String in inputs:
 		circuit.add("source", node.call(name), -1, float(inputs[name]), PartLibrary.get_def("signal"), next_id)
@@ -527,8 +746,22 @@ static func _reference_readings_at(job: JobDef, signal_volts: float, inputs: Dic
 			"zener":
 				circuit.add("zener", node.call(b[1]), node.call(b[2]), float(b[3]), PartLibrary.get_def("zener"), next_id)
 				next_id += 1
-			"npn", "opamp":
-				circuit.add(b[0], node.call(b[1]), node.call(b[2]), 0.0, PartLibrary.get_def(b[0]), next_id, node.call(b[3]))
+			"npn", "opamp", "pnp", "mosfet":
+				var tdef := PartLibrary.get_def(str(b[0]))
+				circuit.add(tdef.sim_type, node.call(b[1]), node.call(b[2]), 0.0, tdef, next_id, node.call(b[3]))
+				next_id += 1
+			"ldr", "thermistor":
+				# The sensor reads the level being solved (the spec's env signal).
+				circuit.add(str(b[0]), node.call(b[1]), node.call(b[2]), signal_volts, PartLibrary.get_def(str(b[0])), next_id)
+				next_id += 1
+			"relay":
+				var rp := PackedInt32Array([node.call(b[1]), node.call(b[2]), node.call(b[3]), node.call(b[4])])
+				var rel := circuit.add("relay", rp[0], rp[1], 0.0, PartLibrary.get_def("relay"), next_id, rp[2])
+				rel.pins = rp
+				next_id += 1
+			"motor":
+				loads[b[4]] = [next_id, float(b[3])]
+				circuit.add("motor", node.call(b[1]), node.call(b[2]), float(b[3]), PartLibrary.get_def("motor"), next_id)
 				next_id += 1
 			"load":
 				loads[b[4]] = [next_id, float(b[3])]

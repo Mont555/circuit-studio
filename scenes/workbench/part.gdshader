@@ -149,6 +149,15 @@ float sd_base(vec2 p) {
 	} else if (shape == 19) {
 		// Mains: a tall plug block on the body rect.
 		return sd_box(p, bc, bh - vec2(0.12), 0.32);
+	} else if (shape == 24) {
+		// LDR: a round ceramic disc between the leads.
+		return sd_circle(p, vec2(2.0, 0.0), 1.05);
+	} else if (shape == 25) {
+		// Thermistor: an egg-shaped epoxy bead.
+		return sd_box(p, vec2(2.0, 0.0), vec2(0.8, 0.62), 0.58);
+	} else if (shape == 23) {
+		// Motor: a round chrome can on the body rect.
+		return sd_circle(p, bc, min(bh.x, bh.y) - 0.2);
 	} else if (shape == 22) {
 		// Microcontroller: the DIP's black body, a half-round pin-1 notch in its top end.
 		float notch = 0.3 - length(p - vec2(MCU_BODY_C.x, MCU_BODY_C.y - MCU_BODY_H.y));
@@ -190,6 +199,12 @@ float sd_top(vec2 p) {
 		return min(sd_box(p, vec2(1.0, 2.0), vec2(0.55, 1.45), 0.3), sd_box(p, vec2(3.0, 2.0), vec2(0.55, 1.45), 0.3));
 	} else if (shape == 19) {
 		return sd_sine(p);
+	} else if (shape == 24) {
+		// LDR: the glass window over its light-sensitive track.
+		return sd_circle(p, vec2(2.0, 0.0), 0.8);
+	} else if (shape == 23) {
+		// Motor: the copper shaft hub in the middle of the can.
+		return sd_circle(p, body_rect.xy + body_rect.zw * 0.5, 0.62);
 	} else if (shape == 20 || shape == 21) {
 		// Smoked glass window in the bezel, right of the pin letters.
 		return sd_box(p, vec2(2.9, 3.0), vec2(1.8, 3.55), 0.22);
@@ -398,6 +413,20 @@ void fragment() {
 		t.rgb *= mix(0.35, 1.0, smoothstep(-0.02, 0.03, sl));
 		float lip = smoothstep(0.05, 0.0, abs(sd_pot_slot(lp - vec2(0.0, 0.05)) - 0.0)) * step(0.0, sl);
 		t.rgb += vec3(0.18) * lip;
+	}
+	if (shape == 24) {
+		// LDR track: a zig-zag of dark cadmium lines across the window.
+		vec2 q = lp - vec2(2.0, 0.0);
+		float zig = abs(fract(q.y * 2.6 + abs(q.x) * 0.9) - 0.5);
+		t.rgb *= mix(0.32, 1.0, smoothstep(0.12, 0.2, zig));
+	}
+	if (shape == 23) {
+		// Motor hub: a slot that spins while the motor runs (glow = how hard).
+		vec2 q = lp - (body_rect.xy + body_rect.zw * 0.5);
+		float ang = TIME * 14.0 * clamp(glow, 0.0, 1.0);
+		vec2 r = vec2(q.x * cos(ang) + q.y * sin(ang), -q.x * sin(ang) + q.y * cos(ang));
+		float slot = sd_box(r, vec2(0.0), vec2(0.08, 0.46), 0.03);
+		t.rgb *= mix(0.3, 1.0, smoothstep(-0.02, 0.03, slot));
 	}
 	if (shape == 18) {
 		// Copper winding turns on the bobbins.

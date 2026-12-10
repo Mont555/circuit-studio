@@ -35,9 +35,9 @@ const JOB_SUPPLIED_PARTS := ["timer555", "mcu"]
 ## simplest, the clocked chips, passive parts, then semiconductors. Parts not listed
 ## go last, by id.
 const DRAWER_ORDER := ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer",
-	"mcu", "timer555", "dff", "counter",
-	"resistor", "pot", "capacitor", "inductor", "transformer",
-	"diode", "zener", "led", "npn", "opamp"]
+	"mcu", "timer555", "dff", "srlatch", "counter", "shiftreg", "mux",
+	"resistor", "pot", "ldr", "thermistor", "capacitor", "inductor", "relay", "transformer",
+	"diode", "zener", "led", "npn", "pnp", "mosfet", "opamp"]
 ## Digital needs no labels (user decision: constant 0/1 inputs were never used).
 const MODE_LABELS := {"digital": [], "analog": ["ground"], "hybrid": ["ground"], "embedded": ["ground"]}
 

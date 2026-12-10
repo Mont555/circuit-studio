@@ -1,0 +1,71 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_analog_12"
+title = "Night light"
+client_text = "Light my LED when the room goes DARK, and keep it off when it's BRIGHT."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "9V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 9.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(12, 2)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{"kind": "led", "led": "LED", "level": 0, "max": 0.0005, "min": 0.0, "off": true}, {"kind": "led", "led": "LED", "level": 1, "max": 0.02, "min": 0.009}],
+"signal": {"env": true, "label": "LIGHT", "levels": [0.8, 0.2], "names": ["BRIGHT", "DARK"]},
+"supply": 9.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 4
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("resistor", "resistor", "npn", "ldr")
+
+[resource]
+script = ExtResource("1_lesson")
+id = "analog_12"
+mode = "analog"
+order = 12
+title = "Night light"
+summary = "An LDR's resistance falls in light: with a resistor it makes a light sensor."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "spec",
+"text": "No SIG this time: the spec checks the room itself, BRIGHT and DARK. Every light sensor on the canvas reads it."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "ldr"},
+"highlight": "drawer:ldr",
+"text": "An LDR (light-dependent resistor) is a few kilohms in light and tens of kilohms in the dark. Stamp one."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "npn"},
+"highlight": "drawer:npn",
+"text": "It will steer an NPN's base, and the NPN switches the LED. Stamp an NPN."
+}, {
+"goal": {"count": 2, "kind": "place", "part": "resistor"},
+"highlight": "drawer:resistor",
+"text": "Stamp two resistors: one for the LED, one to feed the base."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire + through one resistor to the LED's A, the LED's K to the NPN's C, its E to ground. Then + through the other resistor to the base B, and the LDR from the base to ground: a divider whose bottom half is the LDR."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "In light the LDR pulls the base down under the NPN's 0.7V; in the dark its resistance climbs and the base rises. Set the base resistor so it does just that (try 47k), and the LED resistor for the current window."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST. Swap the LDR and its resistor and you get a light that comes on in daylight. A thermistor (THERM) does the same with HEAT."
+}])

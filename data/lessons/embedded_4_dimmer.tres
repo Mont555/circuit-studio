@@ -1,0 +1,82 @@
+[gd_resource type="Resource" script_class="LessonDef" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://data/LessonDef.gd" id="1_lesson"]
+[ext_resource type="Script" path="res://data/JobDef.gd" id="2_job"]
+
+[sub_resource type="Resource" id="Resource_job"]
+script = ExtResource("2_job")
+id = "lesson_embedded_4"
+title = "Reading lamp"
+client_text = "Dim the LED to a quarter while switch A is off, full brightness while it's on."
+tier = 1
+fixed_parts = Array[Dictionary]([{
+"label": "5V",
+"part": "battery",
+"pos": Vector2i(0, 2),
+"value": 5.0
+}, {
+"label": "A",
+"part": "signal",
+"pos": Vector2i(6, 7),
+"value": 5.0
+}, {
+"label": "LED",
+"part": "led",
+"pos": Vector2i(24, 4)
+}, {
+"build": true,
+"label": "",
+"part": "mcu",
+"pos": Vector2i(12, 6)
+}])
+spec_type = "analog"
+spec = {
+"checks": [{"kind": "led", "led": "LED", "level": 0, "max": 0.004, "min": 0.0015}, {"kind": "led", "led": "LED", "level": 1, "max": 0.014, "min": 0.008}],
+"logic": {"analog": [], "inputs": ["A"], "rows": [[0.0], [5.0]]},
+"supply": 5.0
+}
+base_chips = 20
+base_mult = 2
+par_parts = 1
+fee = 0
+target_score = 1
+reference_parts = PackedStringArray("resistor")
+par_tokens = 16
+
+[resource]
+script = ExtResource("1_lesson")
+id = "embedded_4"
+mode = "embedded"
+order = 4
+title = "PWM dimmer"
+summary = "analogWrite flickers a pin too fast to see: the LED looks dimmer."
+job = SubResource("Resource_job")
+steps = Array[Dictionary]([{
+"goal": {"kind": "next"},
+"highlight": "part:mcu",
+"text": "A pin is either on or off. But switched on and off fast, an LED shows the average: on a quarter of the time looks a quarter as bright."
+}, {
+"goal": {"kind": "code_open"},
+"highlight": "part:mcu",
+"text": "With PTR (V), select the chip and click it again to open its code."
+}, {
+"goal": {"contains": ["analogWrite"], "kind": "code"},
+"highlight": "code",
+"text": "analogWrite(pin, n) does that: n of 255 on. 64 is a quarter. In loop() type:\n  analogWrite(3, 64 + digitalRead(0) * 191);\nWith A on that's 255: fully on. Press DONE."
+}, {
+"goal": {"count": 1, "kind": "place", "part": "resistor"},
+"highlight": "drawer:resistor",
+"text": "Stamp a resistor for the LED."
+}, {
+"goal": {"kind": "wired"},
+"highlight": "tool:wire",
+"text": "Wire A to P0, P3 through the resistor to the LED's A, and the LED's K to ground."
+}, {
+"goal": {"kind": "spec"},
+"highlight": "spec",
+"text": "Set the resistor so full brightness lands in its window (220 works). The dim window follows."
+}, {
+"goal": {"kind": "pass"},
+"highlight": "test",
+"text": "Press TEST."
+}])

@@ -207,7 +207,7 @@ static func check_text(c: Dictionary, spec: Dictionary = {}) -> String:
 	var text := "%s  %s" % [check_name(c), _nobreak(want_text(c))]
 	var levels: Array = (spec.get("signal", {}) as Dictionary).get("levels", [])
 	if c.has("level") and int(c["level"]) < levels.size():
-		text += "  [color=#c890ff]%s[/color]" % _nobreak("@ SIG %s V" % Units.num(float(levels[int(c["level"])])))
+		text += "  [color=#c890ff]%s[/color]" % _nobreak("@ " + SpecChecker.level_name(spec, int(c["level"])))
 	return text
 
 

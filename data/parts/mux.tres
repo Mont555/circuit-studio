@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="PartDef" format=3]
+
+[ext_resource type="Script" path="res://data/PartDef.gd" id="1_partdef"]
+
+[resource]
+script = ExtResource("1_partdef")
+id = "mux"
+display_name = "2:1 multiplexer"
+short_name = "MUX"
+category = "timing"
+sim_type = "mux"
+pin_offsets = Array[Vector2i]([Vector2i(0, 1), Vector2i(0, 3), Vector2i(2, 4), Vector2i(4, 2)])
+pin_names = PackedStringArray("D0", "D1", "S", "Y")
+chips = 20
+price = 4
+max_current = 0.025
+body = Rect2i(0, 0, 4, 4)
