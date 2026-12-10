@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="PartDef" format=3]
+
+[ext_resource type="Script" path="res://data/PartDef.gd" id="1_partdef"]
+
+[resource]
+script = ExtResource("1_partdef")
+id = "mains"
+display_name = "Mains"
+category = "io"
+sim_type = "mains"
+pin_offsets = Array[Vector2i]([Vector2i(0, 0), Vector2i(0, 4)])
+pin_names = PackedStringArray("L", "N")
+chips = 0
+price = 0
+max_current = 3.0
+frequency = 50.0
+body = Rect2i(-1, 0, 2, 4)

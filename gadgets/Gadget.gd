@@ -55,3 +55,8 @@ func job_end_money(_completed: bool) -> int:
 ## sitting at `my_index` in the rack.
 func retrigger_count(_target_index: int, _my_index: int) -> int:
 	return 0
+
+
+## Extra flash (bytes) this Gadget gives the microcontroller (Embedded).
+func flash_bonus() -> int:
+	return 0

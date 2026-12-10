@@ -15,6 +15,8 @@ var value: float = 0.0
 var label: String = ""
 ## Pre-placed by the job: can't be moved or deleted, not scored.
 var fixed: bool = false
+## Microcontrollers: the C sketch the chip runs (CCompiler).
+var code: String = ""
 
 
 func _init(p_def: PartDef = null, p_pos: Vector2i = Vector2i.ZERO, p_rotation: int = 0, p_mirrored: bool = false) -> void:
@@ -78,6 +80,7 @@ func to_dict() -> Dictionary:
 		"value": value,
 		"label": label,
 		"fixed": fixed,
+		"code": code,
 	}
 
 
@@ -91,4 +94,5 @@ static func from_dict(d: Dictionary) -> PlacedPart:
 	part.value = float(d.get("value", part.value))
 	part.label = str(d.get("label", ""))
 	part.fixed = bool(d.get("fixed", false))
+	part.code = str(d.get("code", ""))
 	return part

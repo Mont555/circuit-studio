@@ -6,7 +6,8 @@ extends Resource
 @export var display_name: String = ""
 ## Name on buttons, the board and messages (empty = the id in capitals).
 @export var short_name: String = ""
-## "logic", "analog", "timing", "io" (job terminals) or "label" (ground / power rails).
+## "logic" (gates), "analog", "timing" (clocked parts: 555, D flip-flop, counter; Digital
+## shows them), "io" (job terminals) or "label" (ground / power rails).
 ## Game modes show their own drawer categories (RunState.drawer_parts).
 @export var category: String = "logic"
 ## Simulator behaviour: "input", "output", "ground", "rail", "and", "or", "not",
@@ -19,7 +20,7 @@ extends Resource
 @export var chips: int = 0
 ## Parts are owned as cards in the run's deck (PartDeck); `price` is the shop price of one card.
 @export var price: int = 0
-## Values the player can own for value parts (ohms, farads). Empty for other parts.
+## Values the player can own for value parts (ohms, farads, henries). Empty for other parts.
 @export var values: PackedFloat64Array = PackedFloat64Array()
 ## Analog model (AnalogSolver): diodes and LEDs conduct once forward_voltage is
 ## reached, through series_resistance; past max_current they burn out (0 = never).
@@ -35,11 +36,21 @@ extends Resource
 ## Capacitors: the value is the capacitance in farads. 555 timers: max_current is
 ## the most OUT can source or sink (the model's internals are AnalogSolver constants).
 ## D flip-flops and counters: max_current is the most any output can source or sink.
+## Inductors: the value is the inductance in henries; series_resistance is the
+## winding, max_current what the winding takes.
 @export var forward_voltage: float = 0.0
 @export var series_resistance: float = 0.0
 @export var max_current: float = 0.0
 @export var gain: float = 0.0
 @export var saturation_voltage: float = 0.0
+## NPN transistors: the most collector-emitter voltage they survive (0 = no limit). A
+## coil switched off with no flyback path spikes far past it (TransientSolver).
+@export var max_voltage: float = 0.0
+## Transformers: the primary's rated RMS volts (the value is the secondary's RMS volts
+## at it, so the turns ratio is value / primary_voltage).
+@export var primary_voltage: float = 0.0
+## Mains: the frequency (Hz) of its sine; the value is its RMS volts.
+@export var frequency: float = 0.0
 ## For global labels only: the net they join ("GND", "+5V").
 @export var net_label: String = ""
 @export var symbol_texture: Texture2D

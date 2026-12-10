@@ -13,7 +13,7 @@ extends Resource
 ## {"part": "input", "pos": Vector2i(0, 0), "rotation": 0, "mirror": false, "label": "A", "value": 0.0}
 @export var fixed_parts: Array[Dictionary] = []
 
-@export_enum("truth_table", "analog", "waveform") var spec_type: String = "truth_table"
+@export_enum("truth_table", "analog", "waveform", "sequence") var spec_type: String = "truth_table"
 ## analog: see SpecChecker.check_analog.
 ## truth_table: {"inputs": ["A", "B"], "outputs": ["Y"], "rows": [[0, 0, 0], [0, 1, 0], ...]}
 ## Each row lists the input values (in "inputs" order) then the expected outputs.
@@ -36,10 +36,14 @@ extends Resource
 ## Boss modifier id, e.g. "penny_pincher". Empty for regular jobs.
 @export var modifier: String = ""
 ## Penny Pincher: most placed parts on this job (-1 = balance.penny_pincher_max_parts).
-## Timing bosses set it to their minimal build, which needs more than the default.
+## Timed (waveform) bosses set it to their minimal build, which needs more than the default.
 @export var part_limit: int = -1
 ## The intended lean build, as part ids (checked against the balance test's reference build).
 @export var reference_parts: PackedStringArray = PackedStringArray()
+## Embedded jobs: the token count of the shortest known sketch (the code par, like
+## par_parts; 0 = no code), and a boss's most tokens allowed (-1 = no limit).
+@export var par_tokens: int = 0
+@export var token_limit: int = -1
 
 
 func get_base_chips(balance: BalanceDef) -> int:
@@ -107,20 +111,66 @@ func effort(balance: BalanceDef) -> int:
 		e = maxi(par_parts, 1)
 	for id: String in reference_parts:
 		e += 2 if balance.difficulty_heavy_parts.has(id) else 1
+	# A fixed part the player still has to wire up as part of the build (the 555 of
+	# Digital's clocked jobs) is work too.
+	for fp: Dictionary in fixed_parts:
+		if fp.get("build", false):
+			var id := str(fp.get("part", ""))
+			e += 2 if balance.difficulty_heavy_parts.has(id) else 1
+	# Code is work too (Embedded): a point per balance.embedded_tokens_per_effort par tokens.
+	if par_tokens > 0:
+		e += ceili(float(par_tokens) / maxi(balance.embedded_tokens_per_effort, 1))
+		# ... and every extra thing the code must get right: an analog level to read, an
+		# on share to hit.
+		e += ((spec.get("logic", {}) as Dictionary).get("analog", []) as Array).size()
+		for c: Variant in spec.get("checks", []):
+			if c is Dictionary and (c as Dictionary).has("duty_min"):
+				e += 1
+		# ... and what the family's code must do beyond reading and writing pins (PWM,
+		# remembering a state): spec "code_effort", set by EmbeddedJobGenerator.
+		e += int(spec.get("code_effort", 0))
 	if spec.has("signal"):
 		e += 1
 	if spec_type == "truth_table":
 		e += maxi((spec.get("inputs", []) as Array).size() - 2, 0)
-		e += maxi((spec.get("outputs", []) as Array).size() - 1, 0)
+		# A display's segments are one output device: its jobs have their own scale.
+		if not spec.has("display"):
+			e += maxi((spec.get("outputs", []) as Array).size() - 1, 0)
 	return e
 
 
+## True if the minimal build uses `id`: a card in reference_parts, or a fixed part
+## that belongs to the build (the 555 of a clocked job).
+func uses_part(id: String) -> bool:
+	if reference_parts.has(id):
+		return true
+	for fp: Dictionary in fixed_parts:
+		if fp.get("build", false) and str(fp.get("part", "")) == id:
+			return true
+	return false
+
+
 ## Difficulty 1 (easy) .. 5 (expert): effort against balance.difficulty_steps.
+## Timed jobs without a 555 (coil, power supplies) are small builds: they use the
+## steady jobs' scale. Display jobs (7-segment, bar graph) have their own.
 func get_difficulty(balance: BalanceDef) -> int:
-	var e := effort(balance)
+	var kind := spec_type
+	if par_tokens > 0:
+		return level_of(effort(balance), balance.difficulty_steps_for("embedded"))
+	if spec_type == "waveform" and not uses_part("timer555"):
+		kind = "analog"
+	elif spec.has("logic"):
+		kind = "hybrid"
+	elif spec.has("display"):
+		kind = "display"
+	return level_of(effort(balance), balance.difficulty_steps_for(kind))
+
+
+## Difficulty 1..5 of an effort against a scale's steps.
+static func level_of(effort_value: int, steps: PackedInt32Array) -> int:
 	var d := 1
-	for step: int in balance.difficulty_steps:
-		if e > step:
+	for step: int in steps:
+		if effort_value > step:
 			d += 1
 	return clampi(d, 1, 5)
 

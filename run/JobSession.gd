@@ -30,6 +30,12 @@ var rewire_armed := false
 var part_bonus: Dictionary = {}
 ## Money lines paid at the end of the job (see JobEconomy), empty until then.
 var last_payout: Array[Dictionary] = []
+## Parts the last TEST burnt out and destroyed (user decision): {"part_id", "id",
+## "center" (grid point), "part" (the removed PlacedPart, for the burn animation)}. Their cards are gone from the deck for good.
+var last_destroyed: Array[Dictionary] = []
+## A destroyed part has no spare left anywhere in the inventory: the run is over
+## (RunState.after_test), since the circuit can't be finished.
+var out_of_parts := false
 
 
 func _init(p_balance: BalanceDef = null, p_money: int = -1) -> void:
@@ -54,6 +60,8 @@ func start(p_job: JobDef) -> bool:
 	best_score = 0
 	tests_spent = 0
 	rewire_armed = false
+	last_destroyed.clear()
+	out_of_parts = false
 	discards_left = balance.discards_per_job
 	last_payout.clear()
 	return true
@@ -143,7 +151,64 @@ func target() -> int:
 
 func can_test() -> bool:
 	return (state == State.DESIGN and tests_left() > 0 and editor.can_test() and not over_hand()
-			and not over_part_limit())
+			and not over_part_limit() and code_problem() == "")
+
+
+# --- Embedded: the microcontroller's code --------------------------------------------
+
+## The sketches on the canvas, compiled: {"chips": count, "tokens", "flash", "ram",
+## "error": the first compile error ("" if every one builds)}.
+func code_stats() -> Dictionary:
+	var out := {"chips": 0, "tokens": 0, "flash": 0, "ram": 0, "error": ""}
+	for part: PlacedPart in editor.schematic.parts:
+		if part.def == null or part.def.sim_type != "mcu":
+			continue
+		var prog := CCompiler.compile(part.code)
+		out["chips"] = int(out["chips"]) + 1
+		out["tokens"] = int(out["tokens"]) + prog.size
+		out["flash"] = maxi(int(out["flash"]), prog.flash_bytes)
+		out["ram"] = maxi(int(out["ram"]), prog.ram_bytes)
+		if not prog.ok and out["error"] == "":
+			out["error"] = "no code yet" if part.code.strip_edges() == "" else prog.error
+	return out
+
+
+## The chip's flash in bytes: balance.embedded_flash_bytes plus what Gadgets add.
+func flash_capacity() -> int:
+	var bytes := balance.embedded_flash_bytes
+	for g: Variant in gadgets:
+		if g is Gadget:
+			bytes += (g as Gadget).flash_bonus()
+	return bytes
+
+
+## Most tokens allowed (a boss's token_limit), or -1.
+func token_limit() -> int:
+	return job.token_limit if job != null and job.token_limit > 0 else -1
+
+
+## Why the code can't be tested ("" if it can): it won't compile, won't fit the
+## flash, or (a boss) is over the token limit.
+func code_problem() -> String:
+	var stats := code_stats()
+	if int(stats["chips"]) == 0:
+		return ""
+	if stats["error"] != "":
+		return "MCU: %s" % stats["error"]
+	if int(stats["flash"]) > flash_capacity():
+		return "MCU: program is %d B, flash holds %d B" % [stats["flash"], flash_capacity()]
+	var limit := token_limit()
+	if limit > 0 and int(stats["tokens"]) > limit:
+		return "Code limit: %d tokens max (%d now)" % [limit, stats["tokens"]]
+	return ""
+
+
+## Bytes of flash left free (for the payout), or -1 without a chip.
+func free_flash() -> int:
+	var stats := code_stats()
+	if int(stats["chips"]) == 0:
+		return -1
+	return maxi(flash_capacity() - int(stats["flash"]), 0)
 
 
 ## Runs a TEST: scores, and ends the job on a target hit or when the last test is
@@ -157,8 +222,9 @@ func test() -> ScoreContext:
 	else:
 		tests_spent += 1
 	best_score = maxi(best_score, ctx.score)
+	_destroy_burnt(ctx.spec_result)
 	if ctx.passed and ctx.score >= target():
-		last_payout = JobEconomy.payout_breakdown(job, balance, ctx.score, tests_left(), money, gadgets)
+		last_payout = JobEconomy.payout_breakdown(job, balance, ctx.score, tests_left(), money, gadgets, free_flash())
 		money += JobEconomy.total(last_payout)
 		state = State.COMPLETE
 	elif tests_left() == 0:
@@ -166,6 +232,34 @@ func test() -> ScoreContext:
 		money += JobEconomy.total(last_payout)
 		state = State.FAILED
 	return ctx
+
+
+## User decision: a part pushed past its limit on a test is destroyed. It leaves
+## the canvas and its card leaves the deck; a spare of the same part is brought
+## from the inventory into the hand to rebuild with. If the inventory has none,
+## `out_of_parts` (the run ends while the job still needs the part).
+# TODO(design): fixed job parts (the client's LEDs, LOAD) burn but aren't destroyed.
+func _destroy_burnt(res: SpecResult) -> void:
+	last_destroyed.clear()
+	if res == null or res.burnt.is_empty():
+		return
+	var ids: Array[int] = []
+	ids.assign(res.burnt)
+	var lost: Dictionary = {}  # part id -> copies destroyed
+	for part: PlacedPart in editor.destroy_parts(ids):
+		last_destroyed.append({"part_id": part.id, "id": part.def.id, "center": part.get_bounds().get_center(),
+			"part": part})
+		lost[part.def.id] = int(lost.get(part.def.id, 0)) + 1
+		if deck != null:
+			deck.destroy(part.def.id)
+	if deck == null:
+		return
+	for id: String in lost:
+		var def := PartLibrary.get_def(id)
+		while available(def) < int(lost[id]):
+			if not deck.pull_to_hand(id):
+				out_of_parts = true
+				break
 
 
 func is_over() -> bool:

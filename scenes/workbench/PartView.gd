@@ -81,10 +81,23 @@ func setup(p: PlacedPart, pixel_position: bool = true) -> void:
 	_label.text = PartArt.label_text(p)
 	_label.size = PartArt.label_size(p)
 	var anchor := PartArt.label_anchor(p.def)
-	_label.at = PartArt.xform(anchor["center"], p.rotation, p.mirrored) * PartArt.CELL
+	var at_cell := PartArt.xform(anchor["center"], p.rotation, p.mirrored)
+	_label.at = at_cell * PartArt.CELL
 	_label.max_width = float(anchor["width"]) * PartArt.CELL
+	# A label beside the footprint (an axial part or pot turned upright) runs away
+	# from it, so a long value such as "100mH" never lies across the body.
+	_label.align = 0
+	if at_cell.x < rel.x - 0.01:
+		_label.align = -1
+	elif at_cell.x > rel.x + size.x + 0.01:
+		_label.align = 1
 	_label.queue_redraw()
 	queue_redraw()
+
+
+## Display parts: bit i lights the segment / bar on pin i.
+func set_segments(mask: int) -> void:
+	_mat.set_shader_parameter("segs", mask)
 
 
 ## LED light: 0 dark, 1 full (from the analog solve); burnt = grey and dead.
@@ -132,6 +145,41 @@ func drop_in(delay: float = 0.0) -> void:
 		_pop_tween.tween_interval(delay)
 	_pop_tween.tween_property(self, "pop_scale", 1.0, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_pop_tween.parallel().tween_property(self, "modulate:a", 1.0, 0.12)
+
+
+## Burn-out (overcurrent on a test), played on a stand-in copy of the part: it
+## heats orange and rattles (to POP), jolts as it blows, chars black, then either
+## crumbles away (destroyed) or fades off the greyed part beneath (a fixed job
+## part). Frees itself at the end.
+const BURN_POP := 0.35
+const BURN_CHAR := 0.8
+const BURN_END := 1.4
+const HOT := Color(1.0, 0.42, 0.08)
+const CHAR := Color(0.07, 0.05, 0.04)
+
+func burn(destroyed: bool) -> void:
+	if _pop_tween != null and _pop_tween.is_valid():
+		_pop_tween.kill()
+	var t := create_tween()
+	_pop_tween = t
+	# Heat: glows orange while it rattles harder and harder.
+	t.tween_method(func(k: float) -> void:
+		_mat.set_shader_parameter("tint", Color(HOT, 0.8 * k))
+		_apply_wobble(sin(k * 70.0) * 0.12 * k), 0.0, 1.0, BURN_POP)
+	# Blows: a jolt, then chars black.
+	t.tween_callback(func() -> void:
+		_apply_wobble(0.0)
+		pop_scale = 1.18)
+	t.tween_property(self, "pop_scale", 1.0, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_method(func(k: float) -> void:
+		_mat.set_shader_parameter("tint", Color(HOT.lerp(CHAR, k), 0.8 + 0.1 * k)), 0.0, 1.0, BURN_CHAR - BURN_POP)
+	# Gone: crumbles (shrinks, sinks) and fades; a fixed part just fades off its grey self.
+	if destroyed:
+		t.tween_property(self, "pop_scale", 0.6, BURN_END - BURN_CHAR).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		t.parallel().tween_property(self, "modulate:a", 0.0, BURN_END - BURN_CHAR).set_ease(Tween.EASE_IN)
+	else:
+		t.tween_property(self, "modulate:a", 0.0, BURN_END - BURN_CHAR)
+	t.tween_callback(queue_free)
 
 
 ## Quick bounce when the part scores during the tally.
@@ -184,6 +232,7 @@ class _LabelLayer:
 	var size: int = 7
 	var max_width: float = 0.0
 	var at := Vector2.ZERO
+	var align: int = 0
 
 	func _draw() -> void:
-		PartArt.draw_label(self, at, text, size, max_width)
+		PartArt.draw_label(self, at, text, size, max_width, Color.WHITE, align)

@@ -8,7 +8,7 @@ extends RefCounted
 ## Lines paid when a job is completed with `score`. `money` is what the player
 ## holds before these lines (interest is worked out on money after the others).
 static func payout_breakdown(job: JobDef, balance: BalanceDef, score: int, tests_left: int, money: int,
-		gadgets: Array = []) -> Array[Dictionary]:
+		gadgets: Array = [], free_flash: int = -1) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = []
 	var bonus := job.get_difficulty_bonus(balance)
 	lines.append(_line("payout", "Job payout", job.get_payout(balance) - bonus))
@@ -20,6 +20,10 @@ static func payout_breakdown(job: JobDef, balance: BalanceDef, score: int, tests
 	var unused := maxi(tests_left, 0) * balance.unused_test_bonus
 	if unused > 0:
 		lines.append(_line("unused_tests", "Unused tests x%d" % tests_left, unused))
+	# Embedded: flash the program left free (-1 = no chip on the job).
+	var flash := flash_bonus(free_flash, balance)
+	if flash > 0:
+		lines.append(_line("free_flash", "Free flash %d B" % free_flash, flash))
 	_add_gadget_money(lines, gadgets, true)
 	_add_interest(lines, balance, money + total(lines))
 	return lines
@@ -73,3 +77,10 @@ static func _add_interest(lines: Array[Dictionary], balance: BalanceDef, money: 
 
 static func _line(id: String, label: String, amount: int) -> Dictionary:
 	return {"id": id, "label": label, "amount": amount}
+
+
+## balance.embedded_flash_bonus per balance.embedded_flash_bonus_bytes left free.
+static func flash_bonus(free_flash: int, balance: BalanceDef) -> int:
+	if free_flash <= 0 or balance.embedded_flash_bonus_bytes <= 0:
+		return 0
+	return free_flash / balance.embedded_flash_bonus_bytes * balance.embedded_flash_bonus

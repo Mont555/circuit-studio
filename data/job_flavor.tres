@@ -5,8 +5,134 @@
 [resource]
 script = ExtResource("1_flavor")
 clients = PackedStringArray("Mrs. Patel", "The corner bakery", "Professor Ohm", "The arcade", "Grandpa Joe", "The lighthouse keeper", "The school science club", "The pizza place", "Dr. Volta", "The toy shop", "The fire station", "The radio station", "The aquarium", "The bowling alley", "The night watchman", "The flower shop")
-devices = PackedStringArray("doorbell", "night light", "greenhouse fan", "prize lamp", "vending machine", "garage door", "toy robot", "fish tank heater", "traffic light", "foghorn", "elevator chime", "pinball bumper", "telescope motor", "jukebox", "railway signal", "alarm bell", "pizza oven timer", "sprinkler", "neon sign", "ceiling fan")
-templates = PackedStringArray("{client} needs the {device} to follow this truth table.", "{client}'s {device} is acting up. Rewire it to match the spec.", "Build the logic for {client}'s new {device}.", "{client} wants a {device} controller. The spec says it all.", "The {device} at {client} keeps misfiring. Make it match the table.")
-analog_templates = PackedStringArray("{client} needs the {device} powered just right. Check the meter readings.", "{client}'s {device} runs off a battery. Get the readings into spec.", "Wire up the {device} for {client}. Mind the current!", "{client} wants the {device} running without burning anything out.", "The {device} at {client} keeps acting up. Match the readings in the spec.")
-timing_templates = PackedStringArray("{client} wants the {device} timed just right. Watch the scope.", "The {device} at {client} needs its timing set. Get the rhythm into spec.", "{client}'s {device} has to switch on cue. Mind the clock!", "Build the {device} a heartbeat for {client}.", "{client} needs the {device} running like clockwork. Not too fast, not too slow.")
+devices = PackedStringArray("doorbell", "night light", "greenhouse fan", "prize lamp", "vending machine", "garage door", "toy robot", "traffic light", "elevator chime", "pinball bumper", "jukebox", "railway signal", "alarm bell", "sprinkler", "neon sign", "ceiling fan")
+templates = PackedStringArray("{client} needs the {device} to follow this truth table.", "{client}'s {device} is acting up. Rewire it to match the spec.", "Build the logic for {client}'s new {device}.", "{client} wants the {device} run by logic. The spec says it all.", "{client}'s {device} keeps misfiring. Make it match the table.")
+analog_templates = PackedStringArray("{client} needs the {device} powered just right. Check the meter readings.", "{client}'s {device} runs off a battery. Get the readings into spec.", "Wire up the {device} for {client}. Mind the current!", "{client} wants the {device} running without burning anything out.", "{client}'s {device} keeps acting up. Match the readings in the spec.")
+timing_templates = PackedStringArray("{client} wants the {device} timed just right. Watch the scope.", "{client}'s {device} needs its timing set. Get it into spec.", "{client}'s {device} has to switch on cue. Mind the clock!")
+families = {
+"toggle,toggle_enable,count2,count_enable,steps,steps2": {
+"devices": PackedStringArray("stair light", "turnstile counter", "lap counter", "carousel lights", "ticket roll", "lighthouse lamp", "car park barrier", "slot machine reel"),
+"templates": PackedStringArray("{client}'s {device} has to step through its pattern, one clock tick at a time.", "Build the clocked logic for {client}'s {device}: every tick moves it on.", "{client}'s {device} loses count. Make it follow the sequence, tick by tick.", "{client} wants the {device} run by flip-flops. The table shows each tick.")
+},
+"delay,shift2,edge,pattern": {
+"devices": PackedStringArray("doorbell memory", "button panel", "conveyor sensor", "security door", "train detector", "game show buzzer", "combination lock"),
+"templates": PackedStringArray("{client}'s {device} has to remember what switch A did on earlier ticks.", "{client} wants the {device} to react to how A changes from one clock tick to the next.", "{client}'s {device} forgets too soon. Store A in flip-flops and match the sequence.", "Give {client}'s {device} a memory: the outputs depend on A's past ticks.")
+},
+"logic_led,logic_leds": {
+"devices": PackedStringArray("door panel", "seat-belt warning", "fridge door light", "lift call panel", "parking sensor", "bath overflow alarm", "bike lock", "garden gate", "porch switch box"),
+"templates": PackedStringArray("{client}'s {device} has switches A and B: light its lamp only when the table says so, not too bright.", "{client} wants the {device}'s indicator run by logic. Gates decide, a resistor keeps it from burning.", "{client}'s {device} lights at the wrong times. Make the gates decide, and give the LED its current.", "Wire the gates on {client}'s {device} so its lights follow the switches.")
+},
+"logic_driver": {
+"devices": PackedStringArray("kiln heater", "boat bilge pump", "workshop fan", "garage heater", "pond pump", "stage smoke machine"),
+"templates": PackedStringArray("{client}'s {device} needs more current than a gate can give. Let the logic switch a transistor.", "{client} wants the switches on the {device} to decide when it runs. A gate alone will burn.", "Drive {client}'s {device} from the logic, through a transistor that can take the load.")
+},
+"blink": {
+"devices": PackedStringArray("bike light", "beacon", "smoke alarm light", "toy robot", "radio mast light", "bicycle reflector"),
+"templates": PackedStringArray("{client}'s {device} should blink at the right speed. Program the chip and give the LED its resistor.", "{client} wants the {device} to flash steadily. A few lines of code and one resistor.", "The {device} for {client} needs a microcontroller that keeps the beat.")
+},
+"switch_led,switch_leds": {
+"devices": PackedStringArray("door panel", "arcade cabinet", "doorbell", "garage light", "stair light", "alarm panel"),
+"templates": PackedStringArray("{client}'s {device} reads two switches. Program the chip to light the right LEDs.", "{client} wants the switches on the {device} read in code, not gates.", "Let the chip decide when {client}'s {device} lights up: read the switches, write the LEDs.")
+},
+"sensor": {
+"devices": PackedStringArray("plant moisture meter", "frost alarm", "tank level alarm", "night light", "thermostat light"),
+"templates": PackedStringArray("{client}'s {device} has a sensor that never reaches a clean logic level. Read it with analogRead.", "{client} wants the {device} to react to a sensor level and an arming switch.", "The sensor on {client}'s {device} only moves a volt. The chip's ADC can tell.")
+},
+"dimmer": {
+"devices": PackedStringArray("night light", "reading lamp", "porch light", "dashboard light", "bedside lamp"),
+"templates": PackedStringArray("{client}'s {device} should glow softly until switch A turns it up full. One resistor can't do both: dim it with PWM.", "{client} wants the {device} dimmed, and bright on the switch. Let analogWrite set the level.", "The {device} for {client} needs two brightnesses from one LED. Program the chip to dim it.")
+},
+"thermostat": {
+"devices": PackedStringArray("greenhouse heater", "fish tank heater", "incubator", "boiler", "seed tray warmer"),
+"templates": PackedStringArray("{client}'s {device} should heat when it's cold and stop when it's hot, and in between keep doing what it was doing.", "{client} wants a thermostat for the {device}: on below one level, off above another, no chatter in the middle.", "The {device} for {client} reads a temperature sensor. Switch the heat with some memory: hysteresis.")
+},
+"traffic": {
+"devices": PackedStringArray("traffic light", "level crossing", "car park barrier light", "toy traffic light", "pedestrian crossing"),
+"templates": PackedStringArray("{client}'s {device} needs its lights to take turns, each for its own time.", "{client} wants the {device} to run red, amber, green, in order and on time.", "Sequence the lights of {client}'s {device} in code.")
+},
+"driver": {
+"devices": PackedStringArray("pond pump", "workshop fan", "kiln heater", "garage heater", "boat bilge pump"),
+"templates": PackedStringArray("{client}'s {device} draws far more than a chip pin can give. Switch it with a transistor.", "{client} wants the {device} run from two switches, through the chip and a transistor.", "A pin would burn driving {client}'s {device}. Give it a transistor to do the work.")
+},
+"threshold": {
+"devices": PackedStringArray("frost alarm", "tank level alarm", "night light", "greenhouse vent", "battery saver", "rain alarm"),
+"templates": PackedStringArray("{client}'s {device} reads a sensor too weak for a gate. Compare it to a set level, then let switch A have its say.", "{client} wants the {device} to light on the sensor and the switch. The sensor never reaches logic level on its own.", "{client}'s {device} has an arming switch and a faint sensor. Sharpen the sensor with a comparator, then gate them.")
+},
+"truth_table": {
+"devices": PackedStringArray("doorbell", "garage door", "vending machine", "traffic light", "elevator chime", "pinball bumper", "jukebox", "railway signal", "alarm bell", "sprinkler", "greenhouse fan", "toy robot", "quiz buzzer", "safe lock", "fire door"),
+"templates": PackedStringArray("{client} needs the {device} to follow this truth table.", "{client}'s {device} is acting up. Rewire it to match the spec.", "Build the logic for {client}'s new {device}.", "{client} wants the {device} run by logic. The spec says it all.", "{client}'s {device} keeps misfiring. Make it match the table.")
+},
+"digits": {
+"devices": PackedStringArray("scoreboard", "lift floor display", "ticket counter", "quiz board", "pump display", "lane number sign", "dial readout"),
+"templates": PackedStringArray("{client}'s {device} has to show the right digit for each switch setting. Light the segments!", "{client} wants the {device} to read out a number. Decode the switches into segments.", "{client}'s {device} shows garbage. Drive each segment to match the spec.", "Build the decoder for {client}'s {device}: two switches pick the digit.")
+},
+"bars": {
+"devices": PackedStringArray("volume meter", "battery gauge", "fuel gauge", "signal meter", "level meter", "speed gauge"),
+"templates": PackedStringArray("{client}'s {device} has to light the right bars for each switch setting.", "{client} wants the {device} to show the level on its bar graph. Decode the switches into bars.", "{client}'s {device} lights the wrong bars. Make it match the spec.")
+},
+"blinker": {
+"devices": PackedStringArray("warning beacon", "bike light", "neon sign", "prize lamp", "radio mast beacon", "crossing light", "shop sign", "smoke alarm light"),
+"templates": PackedStringArray("{client}'s {device} has to blink at just the right speed. Watch the scope.", "{client} wants the {device} flashing. Not too fast, not too slow.", "Give {client}'s {device} a steady blink.", "{client}'s {device} is stuck on. Make it flash on time.")
+},
+"led_delay": {
+"devices": PackedStringArray("porch light", "oven ready light", "stage light", "warm-up lamp", "exit sign", "hallway light"),
+"templates": PackedStringArray("{client} wants the {device} to come on a moment after the power does, and stay on.", "{client}'s {device} lights up too soon. Hold it back, then keep it lit.", "Build a delay into {client}'s {device}: wait, then light up for good.")
+},
+"alternate": {
+"devices": PackedStringArray("crossing signal", "fairground sign", "police toy car", "railway crossing", "level crossing light", "warning sign"),
+"templates": PackedStringArray("{client}'s {device} has two lights that take turns. Keep them swapping on time.", "{client} wants the {device} flashing left, right, left, right.", "Make the two lamps on {client}'s {device} blink in turn.")
+},
+"two_speed": {
+"devices": PackedStringArray("clock tower light", "two-tone beacon", "lighthouse lamp", "fairground sign", "runway beacon"),
+"templates": PackedStringArray("{client}'s {device} has two lamps: one blinks, the other at half its speed.", "{client} wants the {device} blinking at two speeds, the second half as fast.", "Halve the beat for the second lamp on {client}'s {device}.")
+},
+"chaser": {
+"devices": PackedStringArray("marquee sign", "arcade marquee", "runway light", "theatre sign", "light chaser", "bowling lane light"),
+"templates": PackedStringArray("{client}'s {device} has four lamps that light one after another. Keep them chasing in order.", "{client} wants the {device} running lights in a row: one, two, three, four.", "Make the four lamps on {client}'s {device} chase each other at the right speed.")
+},
+"led,two_leds,led_divider": {
+"devices": PackedStringArray("power light", "dashboard lamp", "night light", "exit sign", "jukebox lamp", "prize lamp", "fish tank light", "toy lantern"),
+"templates": PackedStringArray("{client}'s {device} needs its LEDs just bright enough. Too much current burns them out.", "{client} wants the {device} glowing, not glaring. Get the LED current into spec.", "Wire up the {device} for {client}. Mind the current!", "{client}'s {device} keeps blowing LEDs. Get the readings into spec.")
+},
+"divider,ladder": {
+"devices": PackedStringArray("fuel gauge", "thermostat", "radio dial", "sensor input", "battery tester", "level meter"),
+"templates": PackedStringArray("{client}'s {device} needs the right voltages on its probes. Check the meter readings.", "{client} wants the {device} fed reference voltages. Divide the battery down.", "{client}'s {device} reads wrong. Get the probe voltages into spec.")
+},
+"led_switch": {
+"devices": PackedStringArray("doorbell light", "alarm lamp", "pinball lamp", "call button light", "warning light"),
+"templates": PackedStringArray("{client}'s control signal is too weak to light the {device}. Let a transistor do the work.", "{client} wants the {device} switched by the signal: dark when it's off, lit when it's on.", "The signal can't drive {client}'s {device} on its own. Switch it with a transistor.")
+},
+"amplifier": {
+"devices": PackedStringArray("microphone", "intercom", "guitar pedal", "radio", "baby monitor", "record player"),
+"templates": PackedStringArray("{client}'s {device} is too quiet. Turn the signal up to the readings in the spec.", "{client} wants the {device}'s signal amplified. OUT has to follow it, only bigger.", "Boost the signal for {client}'s {device}. Check OUT at both levels.")
+},
+"comparator": {
+"devices": PackedStringArray("thermostat", "low battery warning", "fridge alarm", "flood alarm", "frost alarm", "light sensor"),
+"templates": PackedStringArray("{client}'s {device} has to flip cleanly when the signal crosses the line.", "{client} wants the {device} to say yes or no: OUT high above the threshold, low below.", "Build {client}'s {device} a sharp switch point.")
+},
+"zener_ref,zener_led": {
+"devices": PackedStringArray("battery charger", "meter", "radio", "clock", "calculator"),
+"templates": PackedStringArray("{client}'s {device} needs a voltage that holds steady while the signal swings.", "{client}'s {device} drifts with the supply. Pin the voltage down.", "{client} wants the {device} on a rock-steady reference.")
+},
+"heater": {
+"devices": PackedStringArray("fish tank heater", "greenhouse heater", "pizza warmer", "seed tray heater", "foot warmer", "towel rail"),
+"templates": PackedStringArray("{client}'s {device} has to warm up just right. Get the power into the load in spec.", "{client} wants the {device} heating, not scorching. Check the power reading.", "Set the heat on {client}'s {device}: the right watts into the load.")
+},
+"power_buffer,power_amp": {
+"devices": PackedStringArray("loudspeaker", "foghorn", "alarm bell", "motor", "fan", "siren"),
+"templates": PackedStringArray("The signal is too weak to drive {client}'s {device}. Give it some muscle.", "{client}'s {device} needs real power from a small signal. An op-amp alone can't carry it.", "Drive {client}'s {device} at both signal levels. Mind the power readings!")
+},
+"rc_delay": {
+"devices": PackedStringArray("hand dryer", "stairwell light timer", "toaster", "lift door", "kettle", "camera flash"),
+"templates": PackedStringArray("{client}'s {device} needs a delay: OUT has to rise into the window on time.", "{client} wants the {device} to wait a moment before it acts. Time the voltage on OUT.", "{client}'s {device} reacts too fast. Slow it down to the window on the scope.")
+},
+"coil": {
+"devices": PackedStringArray("door latch", "relay", "pinball flipper", "solenoid valve", "doorbell striker", "lock bolt"),
+"templates": PackedStringArray("{client}'s {device} runs on a coil. Switch it from the signal, and mind the kick when it lets go!", "{client} wants the {device} pulled in while the signal is on and let go after.", "Drive the coil in {client}'s {device}. Coils bite back when switched off.")
+},
+"psu,psu_zener": {
+"devices": PackedStringArray("radio", "train set", "battery charger", "cash register", "jukebox", "doorbell", "fountain pump"),
+"templates": PackedStringArray("{client}'s {device} needs steady DC from the wall socket. Keep the ripple down.", "{client} wants the {device} running off the mains, not batteries. Build it a power supply.", "Turn mains AC into clean DC for {client}'s {device}.")
+}
+}
 boss_line = "Penny is watching the parts bill."

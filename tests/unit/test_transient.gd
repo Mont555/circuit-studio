@@ -88,6 +88,25 @@ func test_555_astable_frequency_and_duty() -> void:
 	assert_almost_eq(hi, 6.0, 0.15)
 
 
+## A lopsided astable (R1 = 10 x R2) has a low phase only ~9 steps long at this dt.
+## Flipping the latch for the whole step that crosses a threshold left the
+## capacitor at ~3.2 V instead of 3 V and ran it ~6% fast; the step is now split at
+## the crossing. Same RC times at two scales must agree with the formula.
+func test_555_lopsided_astable_keeps_time_at_a_coarse_step() -> void:
+	for cfg: Array in [[470000.0, 47000.0, 1e-6], [4700.0, 470.0, 1e-4], [1000000.0, 22000.0, 1e-6]]:
+		var a := _astable(cfg[0], cfg[1], cfg[2])
+		var period := log(2.0) * (float(cfg[0]) + 2.0 * float(cfg[1])) * float(cfg[2])
+		var tr := TransientSolver.run_circuit(a["circuit"], period * 8.0, period / 100.0)
+		assert_true(tr.solved, tr.error)
+		var m := Waveform.measure(tr.node_series(a["out"]), tr.dt, 4.5)
+		assert_almost_eq(float(m["freq"]), 1.0 / period, 0.02 / period, "%s within 2%%" % [cfg])
+		var v := tr.node_series(a["cap"])
+		var lo := 9.0
+		for i in range(v.size() / 2, v.size()):
+			lo = minf(lo, v[i])
+		assert_almost_eq(lo, 3.0, 0.05, "%s: the capacitor falls to a third of the supply" % [cfg])
+
+
 func test_555_output_high_sits_below_the_supply() -> void:
 	var a := _astable(1000.0, 10000.0, 4.7e-5, 1e6)
 	var tr := TransientSolver.run_circuit(a["circuit"], 0.05, 0.001)

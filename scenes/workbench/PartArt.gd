@@ -5,7 +5,7 @@ extends RefCounted
 
 const CELL := 16
 
-enum Shape { BOX, AND, OR, XOR, NAND, NOR, NOT, INPUT, OUTPUT, BADGE, AXIAL, LED, BATTERY, OPAMP, TRANSISTOR, POT, GROUND }
+enum Shape { BOX, AND, OR, XOR, NAND, NOR, NOT, INPUT, OUTPUT, BADGE, AXIAL, LED, BATTERY, OPAMP, TRANSISTOR, POT, GROUND, COIL, TRANSFORMER, MAINS, SEVEN_SEG, BAR_GRAPH, MCU }
 enum Mat { PLASTIC, CHROME, GLASS }
 
 ## Tube palettes: [edge, body, highlight].
@@ -23,7 +23,7 @@ const GATE_COLORS := {
 	"nor": Color(0.08, 0.7, 0.72),
 	"xnor": Color(0.9, 0.25, 0.65),
 	"not": Color(0.22, 0.78, 0.3),
-	"buffer": Color(0.22, 0.78, 0.3),
+	"buffer": Color(0.95, 0.74, 0.1),  # gold, so it never reads as a NOT
 }
 
 ## Resistor colour code: digit -> band colour (black, brown, red, ... white).
@@ -51,11 +51,16 @@ static func style(def: PartDef) -> Dictionary:
 		"base_bevel": 0.2, "top_bevel": 0.5,
 		"body_color": Color(0.78, 0.66, 0.45), "accent_color": Color.WHITE,
 		"body_rect": Vector4(body.position.x, body.position.y, body.size.x, body.size.y),
+		"bubble": -1,
 	}
 	var t := def.sim_type
 	if GATE_SHAPES.has(t):
 		s["shape"] = GATE_SHAPES[t]
 		s["body_color"] = GATE_COLORS.get(t, Color.GRAY)
+		if t == "xnor":
+			s["bubble"] = 1  # XOR body with an output bubble
+		elif t == "buffer":
+			s["bubble"] = 0  # NOT's triangle without one
 		s["base_bevel"] = 0.32
 	elif t == "input":
 		s["shape"] = Shape.INPUT
@@ -70,6 +75,16 @@ static func style(def: PartDef) -> Dictionary:
 		s["top_mat"] = Mat.GLASS
 		s["accent_color"] = Color(1.0, 0.68, 0.12)
 		s["top_bevel"] = 0.58
+	elif t == "display":
+		# A black bezel with a smoked glass window; the shader lights its segments
+		# (or bars) from the `segs` bitmask, one bit per pin.
+		s["shape"] = Shape.SEVEN_SEG if def.id == "seven_seg" else Shape.BAR_GRAPH
+		s["base_bevel"] = 0.3
+		s["body_color"] = Color(0.1, 0.1, 0.12)
+		s["top_mat"] = Mat.GLASS
+		s["top_bevel"] = 0.12
+		s["accent_color"] = Color(0.16, 0.05, 0.06)
+		s["segs"] = 0
 	elif t == "ground":
 		# The schematic ground symbol as glossy raised green bars.
 		s["shape"] = Shape.GROUND
@@ -101,7 +116,7 @@ static func style(def: PartDef) -> Dictionary:
 		s["base_bevel"] = 0.3
 		s["body_color"] = Color(0.16, 0.36, 0.86)
 		s["accent_color"] = Color(0.95, 0.95, 0.92)
-		s["top_bevel"] = 0.32
+		s["top_bevel"] = 0.24
 	elif t == "led":
 		s["shape"] = Shape.LED
 		s["base_mat"] = Mat.CHROME
@@ -145,6 +160,25 @@ static func style(def: PartDef) -> Dictionary:
 		s["base_bevel"] = 0.5
 		s["body_color"] = Color(0.12, 0.3, 0.85)
 		s["bands"] = [Vector4(0.82, 0.88, 0.96, 2.85), Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+	elif t == "transformer":
+		# Laminated steel core with a copper winding (bobbin) on each side.
+		s["shape"] = Shape.TRANSFORMER
+		s["base_bevel"] = 0.22
+		s["body_color"] = Color(0.46, 0.5, 0.56)
+		s["top_bevel"] = 0.4
+		s["accent_color"] = Color(0.9, 0.5, 0.2)
+	elif t == "mains":
+		# A glossy black plug block with a raised red sine (danger: high-voltage AC).
+		s["shape"] = Shape.MAINS
+		s["base_bevel"] = 0.4
+		s["body_color"] = Color(0.1, 0.1, 0.12)
+		s["top_bevel"] = 0.14
+		s["accent_color"] = Color(0.95, 0.16, 0.1)
+	elif t == "inductor":
+		# Copper coil: glossy wire turns (shaded in the shader).
+		s["shape"] = Shape.COIL
+		s["base_bevel"] = 0.55
+		s["body_color"] = Color(0.9, 0.5, 0.2)
 	elif t == "timer":
 		# Glossy black DIP chip; pin names printed by the leads (pin_tags).
 		s["base_bevel"] = 0.22
@@ -153,6 +187,12 @@ static func style(def: PartDef) -> Dictionary:
 		# Logic chips: glossy DIPs tinted navy (flip-flop) or plum (counter).
 		s["base_bevel"] = 0.22
 		s["body_color"] = Color(0.1, 0.14, 0.32) if t == "dff" else Color(0.26, 0.1, 0.28)
+	elif t == "mcu":
+		# Microcontroller: a glossy black 6-pin DIP, a chrome leg per pin, a pin-1 notch
+		# and dimple (it runs off the battery: no supply legs).
+		s["shape"] = Shape.MCU
+		s["base_bevel"] = 0.24
+		s["body_color"] = Color(0.1, 0.1, 0.12)
 	return s
 
 
@@ -176,8 +216,8 @@ static func resistor_bands(ohms: float) -> Array:
 
 ## Text printed on the part.
 static func label_text(part: PlacedPart) -> String:
-	if part.def.sim_type == "ground":
-		return ""  # the symbol says it
+	if part.def.sim_type == "ground" or part.def.sim_type == "display":
+		return ""  # the symbol (or the lit display) says it
 	if part.def.is_label():
 		return part.def.net_label
 	if part.label != "":
@@ -195,11 +235,17 @@ static func label_text(part: PlacedPart) -> String:
 				return "%d%%" % roundi(part.value * 100.0)
 			"capacitor":
 				return Units.farads(part.value)
+			"inductor":
+				return Units.henries(part.value)
+			"transformer":
+				return "%sV AC" % Units.num(part.value)
 		return str(part.value)
 	if part.def.sim_type == "diode" or part.def.sim_type == "opamp" or part.def.sim_type == "npn":
 		return ""
-	if part.def.sim_type in ["timer", "dff", "counter"]:
+	if part.def.sim_type in ["timer", "dff", "counter", "mcu"]:
 		return part.def.get_short_name()
+	if part.def.sim_type == "buffer":
+		return "BUF"  # fits its small triangle
 	return part.def.id.to_upper()
 
 
@@ -240,6 +286,15 @@ static func label_anchor(def: PartDef) -> Dictionary:
 			return {"center": Vector2(2.1, 2.0), "width": 1.9}
 		Shape.POT:
 			return {"center": Vector2(2.0, -1.45), "width": 2.6}
+		Shape.COIL:
+			return {"center": Vector2(2.0, -1.05), "width": 2.6}
+		Shape.MCU:
+			return {"center": Vector2(2.0, 2.0), "width": 2.2}
+		Shape.TRANSFORMER:
+			return {"center": Vector2(2.0, 4.55), "width": 3.6}
+		Shape.MAINS:
+			# Between the sine (ends ~1.8) and the N tag (3.45), which matters when it lies on its side.
+			return {"center": Vector2(0.0, 2.45), "width": 1.3}
 	var body := def.get_body()
 	return {"center": Vector2(body.position) + Vector2(body.size) / 2.0, "width": body.size.x * 0.85}
 
@@ -267,16 +322,22 @@ static func label_size(part: PlacedPart) -> int:
 ## [[from, to], ...]. A pin on the body edge gets a lead pointing inwards.
 static func leads(part: PlacedPart) -> Array:
 	var out: Array = []
-	var b := part.get_bounds()
+	if part.def == null:
+		return out
+	# Pick each lead's direction on the unrotated part, then turn it with the part:
+	# rotated, a gate's input pins sit on corners of its bounds, where "which edge"
+	# is ambiguous and the leads used to point at each other.
+	var b := part.def.get_body()
 	var center := Vector2(b.position) + Vector2(b.size) / 2.0
-	for pin: Vector2i in part.get_pin_positions():
-		var dir := Vector2.ZERO
-		if pin.x == b.position.x or pin.x == b.end.x:
-			dir = Vector2(signf(center.x - pin.x), 0.0)
-		elif pin.y == b.position.y or pin.y == b.end.y:
-			dir = Vector2(0.0, signf(center.y - pin.y))
-		var from := Vector2(pin - part.pos) * CELL
-		out.append([from, from + dir * CELL])
+	for offset: Vector2i in part.def.pin_offsets:
+		var dir := Vector2i.ZERO
+		if offset.x == b.position.x or offset.x == b.end.x:
+			dir = Vector2i(int(signf(center.x - offset.x)), 0)
+		elif offset.y == b.position.y or offset.y == b.end.y:
+			dir = Vector2i(0, int(signf(center.y - offset.y)))
+		var from := Vector2(PlacedPart.transform_offset(offset, part.rotation, part.mirrored)) * CELL
+		var step := Vector2(PlacedPart.transform_offset(dir, part.rotation, part.mirrored)) * CELL
+		out.append([from, from + step])
 	return out
 
 
@@ -318,6 +379,11 @@ static func pin_tags(def: PartDef) -> Array:
 	var spots: Array[Vector2] = []
 	var size := 8
 	match def.sim_type:
+		"display":
+			# Pin letters just inside the bezel, beside each pin.
+			for o: Vector2i in def.pin_offsets:
+				spots.append(Vector2(0.55, o.y))
+			size = 6
 		"npn":
 			spots = [Vector2(1.05, 2.0), Vector2(2.0, 1.0), Vector2(2.0, 3.0)]
 		"opamp":
@@ -331,6 +397,17 @@ static func pin_tags(def: PartDef) -> Array:
 			size = 6
 		"counter":
 			spots = [Vector2(0.75, 4.0), Vector2(3.35, 1.0), Vector2(3.35, 3.0), Vector2(3.35, 5.0), Vector2(3.35, 7.0)]
+			size = 6
+		"mcu":
+			# Inside the body, by each pin's leg.
+			spots = [Vector2(1.2, 1.0), Vector2(1.2, 3.0), Vector2(1.2, 5.0),
+				Vector2(2.8, 1.0), Vector2(2.8, 3.0), Vector2(2.8, 5.0)]
+			size = 6
+		"transformer":
+			spots = [Vector2(1.0, 1.0), Vector2(1.0, 3.0), Vector2(3.0, 1.0), Vector2(3.0, 3.0)]
+			size = 6
+		"mains":
+			spots = [Vector2(0.0, 0.55), Vector2(0.0, 3.45)]
 			size = 6
 	var out: Array = []
 	for i in mini(spots.size(), def.pin_names.size()):
@@ -355,7 +432,8 @@ static func draw_ball(ci: CanvasItem, c: Vector2, r: float, palette: Array[Color
 
 ## Text with a drop shadow, centred on `at` using the font's real metrics.
 ## Shrinks the font (down to 4 px) so the text fits in `max_width` pixels.
-static func draw_label(ci: CanvasItem, at: Vector2, text: String, size: int, max_width: float = 0.0, col: Color = Color.WHITE) -> void:
+## align: 0 centred on at; 1 starts at at (runs right); -1 ends at at (runs left).
+static func draw_label(ci: CanvasItem, at: Vector2, text: String, size: int, max_width: float = 0.0, col: Color = Color.WHITE, align: int = 0) -> void:
 	var font := world_font()
 	var fs := size
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -363,6 +441,6 @@ static func draw_label(ci: CanvasItem, at: Vector2, text: String, size: int, max
 		fs = maxi(4, floori(size * max_width / width))
 		width = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var baseline := at.y + (font.get_ascent(fs) - font.get_descent(fs)) / 2.0
-	var base := Vector2(at.x - width / 2.0, baseline)
+	var base := Vector2(at.x - width / 2.0 * (1 - align), baseline)
 	ci.draw_string(font, base + Vector2(0.7, 0.9), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.75 * col.a))
 	ci.draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)

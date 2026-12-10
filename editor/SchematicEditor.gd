@@ -9,6 +9,8 @@ extends RefCounted
 ## a RefCounted target, which would make every editor a reference cycle.
 
 signal changed
+## The player clicked a selected microcontroller: open its code (Workbench).
+signal code_requested(part_id: int)
 
 var job: JobDef
 var schematic: Schematic = Schematic.new()
@@ -90,6 +92,25 @@ func cut_segment(wire: Wire, seg_index: int) -> bool:
 	return _commit("Cut wire", before)
 
 
+## Burnt-out parts are destroyed (JobSession): removed for good, their wires left in
+## place. The undo history is cleared so a destroyed part can't be undone back.
+## Fixed parts are kept. Returns the removed parts.
+func destroy_parts(ids: Array[int]) -> Array[PlacedPart]:
+	var out: Array[PlacedPart] = []
+	for id: int in ids:
+		var part := schematic.get_part(id)
+		if part == null or part.fixed or part.def.is_label():
+			continue
+		schematic.remove_part(part)
+		selected_part_ids.erase(id)
+		out.append(part)
+	if not out.is_empty():
+		_undo_stack.clear()
+		_redo_stack.clear()
+		changed.emit()
+	return out
+
+
 func delete_selection() -> bool:
 	var before := schematic.to_dict()
 	for id: int in selected_part_ids:
@@ -139,6 +160,16 @@ func rotate_selection() -> bool:
 
 func mirror_selection() -> bool:
 	return _transform_selection(0, true, "Mirror")
+
+
+## A microcontroller's sketch, as one undoable edit. Fixed chips too: a job may
+## supply the chip, but the code is always the player's.
+func set_code(part: PlacedPart, code: String) -> bool:
+	if part == null or part.def.sim_type != "mcu":
+		return false
+	var before := schematic.to_dict()
+	part.code = code
+	return _commit("Edit code", before)
 
 
 ## Cycles a value part (resistor, capacitor) to its next value (step -1: previous).
@@ -230,8 +261,16 @@ func loose_pins() -> Dictionary:
 			for i in part.def.pin_count():
 				if not _pin_touched(part, part.get_pin_position(i)):
 					found.append({"part_id": part.id, "pin": i})
+	# Gates and the digital chips run off the battery without supply pins
+	# (AnalogSolver), so with one on the canvas the battery's + is in use.
+	var powers_chips := schematic.parts.any(func(p: PlacedPart) -> bool:
+		return DigitalSolver.is_gate(p.def.sim_type) or p.def.sim_type in ["dff", "counter", "mcu"])
 	for lp: Dictionary in found:
 		var part := schematic.get_part(int(lp["part_id"]))
+		if part.def.sim_type == "display" or part.def.sim_type == "mcu":
+			continue  # an unwired segment is just dark, an unused chip pin idle: not faults
+		if powers_chips and part.def.sim_type == "battery" and int(lp["pin"]) == 0:
+			continue
 		if part.fixed:
 			fixed_pins.append(lp)
 		else:

@@ -18,3 +18,4 @@ max_current = 0.5
 gain = 100.0
 saturation_voltage = 0.2
 body = Rect2i(0, 0, 4, 4)
+max_voltage = 40.0

@@ -23,6 +23,21 @@ extends RefCounted
 ## - Capacitor (pins 1, 2; value in farads): open in a DC solve. In a time step
 ##   (dt > 0, see TransientSolver) it is a backward-Euler companion: conductance C/dt
 ##   in parallel with a current source holding last step's voltage (v_prev).
+## - Inductor (pins 1, 2; value in henries): its winding (series_resistance) in a DC
+##   solve. In a time step, the winding in series with the inductance, backward
+##   Euler: v = R i + L (i − i_prev) / dt, so i = g v + g (L/dt) i_prev with
+##   g = 1 / (R + L/dt): a conductance plus a source holding last step's current.
+## - Mains (pins L, N; value = RMS volts): a supply like the battery, N the reference.
+##   TransientSolver sets its volts to the sine at each step's time; a DC solve sees
+##   its RMS volts.
+## - Transformer (pins P1, P2, S1, S2; value = secondary RMS volts at the primary's
+##   rated primary_voltage): ideal windings, turns ratio k = value / primary_voltage,
+##   the secondary's EMF k (V_P1 − V_P2) behind its winding resistance
+##   (series_resistance); the primary draws k times the secondary current. Burns past
+##   max_current (secondary). The secondary is isolated: the player grounds one side.
+##   TODO(design): no magnetising inductance, so it passes DC too (no job feeds it any).
+## - NPN transistors burn out past max_voltage collector-emitter (a coil's switch-off
+##   spike, see TransientSolver).
 ## - 555 timer (pins DIS, THR, TRG, VCC, GND, OUT): an SR latch on two comparators.
 ##   TRG below 1/3 of its supply (VCC − GND) sets it, THR above 2/3 resets it (TRG
 ##   wins). Set: OUT sources from VCC, TIMER_HIGH_DROP below it, through
@@ -48,8 +63,17 @@ const PIVOT_EPS := 1e-18
 ## Collector-emitter resistance of a saturated transistor.
 const SAT_RESISTANCE := 1.0
 ## Part types the solver understands.
+## Supplies: an ideal voltage source, its pin 1 the reference. Mains is one whose
+## volts TransientSolver sets to its sine each step.
+const SUPPLIES := ["battery", "mains"]
 const TYPES := ["resistor", "led", "diode", "zener", "battery", "source", "npn", "opamp", "pot",
-	"capacitor", "timer", "dff", "counter"]
+	"capacitor", "inductor", "timer", "dff", "counter", "mains", "transformer",
+	"and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "mcu"]
+## Logic gates (inputs first, output last in `pins`), powered from the battery like
+## the digital chips: inputs draw nothing and read high above half the battery; the
+## output drives the battery voltage or 0 V through DIGITAL_OUT_R and burns past the
+## gate's max_current. Re-evaluated every iteration, so chains of gates settle.
+const GATES := ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer"]
 ## Smallest resistance either side of a potentiometer wiper.
 const POT_MIN_R := 1.0
 ## 555 internals (see the header): output resistance, how far below VCC a high
@@ -61,6 +85,21 @@ const TIMER_DIS_R := 10.0
 enum Pin555 { DIS, THR, TRG, VCC, GND, OUT }
 ## Digital chip outputs.
 const DIGITAL_OUT_R := 50.0
+## Microcontroller (pins P0..P5, powered from the battery like the gates): runs its
+## C sketch on a CMachine. Output pins drive their duty (digitalWrite 0/1,
+## analogWrite 0..255) of the battery voltage through DIGITAL_OUT_R and burn past
+## max_current; inputs draw nothing. A DC solve runs it from power-on for MCU_DC_MS
+## with the pins it reads, iterating like the gates; a time run steps it with the
+## circuit (TransientSolver).
+## A DC solve with PWM pins (analogWrite) solves each stretch of the PWM cycle with
+## the pins fully high or low and averages the results by time, so an LED dimmed to
+## 25% carries a quarter of its full current (not the current at 25% of the volts,
+## which is under its forward voltage).
+## TODO(design): in a time run PWM is still its average voltage, not a square wave.
+const MCU_DC_MS := 10.0
+const MCU_DEFAULT_HZ := 100000.0
+const MAX_CACHED_SKETCHES := 64
+static var _sketches: Dictionary = {}
 ## Counter steps (one output high at a time).
 const COUNTER_STEPS := 4
 enum PinFF { D, CLK, Q, QN }
@@ -88,10 +127,22 @@ class Element:
 	var mode: int = 0  # npn Mode, op-amp Out, zener Zener, 555 latch (1 = set)
 	## Every pin's node, for parts with more than three pins (the 555: Pin555 order).
 	var pins: PackedInt32Array = PackedInt32Array()
+	## Inductors: the current (a -> b) at the end of the previous time step.
+	var i_prev: float = 0.0
 	## Capacitors: the voltage (a − b) at the end of the previous time step.
 	var v_prev: float = 0.0
 	## Digital chips: CLK level at the last step (-1 = not seen yet: no edge on the first).
 	var clk: int = -1
+	## 555: keep the latch as it is during this solve (TransientSolver uses it to find
+	## where in a step a threshold is crossed).
+	var hold: bool = false
+	## Microcontrollers: the chip running its sketch, and its clock (ms) in a time run.
+	var chip: CMachine
+	var chip_ms: float = 0.0
+	## Microcontrollers in a DC solve with PWM: the point of the PWM cycle (0..1) being
+	## solved, every PWM pin fully high while its duty is past it (-1: pins drive
+	## their average, as in a time run).
+	var pwm_t: float = -1.0
 
 	func _init(p_type: String, p_a: int, p_b: int, p_value: float, p_def: PartDef = null, p_part_id: int = -1, p_c: int = -1) -> void:
 		type = p_type
@@ -129,6 +180,8 @@ class Result:
 	var burnt: Dictionary = {}
 	## Netlist path only: net id -> node index (-1 = reference).
 	var net_node: Dictionary = {}
+	## part id -> a microcontroller's compile error or crash ("line 3: ...").
+	var chip_errors: Dictionary = {}
 	## Netlist nets that carry a short (for the red wire effect).
 	var short_nets: Array[int] = []
 
@@ -169,7 +222,7 @@ static func finish_result(result: Result, circuit: Circuit, net_node: Dictionary
 		for net: int in net_node:
 			# A battery shorted on itself: its nets glow red.
 			for el: Element in circuit.elements:
-				if el.type == "battery" and (int(net_node[net]) == el.a or int(net_node[net]) == el.b):
+				if el.type in SUPPLIES and (int(net_node[net]) == el.a or int(net_node[net]) == el.b):
 					if not result.short_nets.has(net):
 						result.short_nets.append(net)
 
@@ -182,7 +235,7 @@ static func build_circuit(netlist: Netlist, source_volts: Dictionary = {}) -> Di
 	# Reference: the first battery's − terminal; ground symbols join it.
 	var ref_net := -1
 	for e: Dictionary in netlist.entries:
-		if e["type"] == "battery":
+		if SUPPLIES.has(e["type"]):
 			var pins: Array[int] = e["pin_nets"]
 			ref_net = pins[1]
 			break
@@ -209,6 +262,8 @@ static func build_circuit(netlist: Netlist, source_volts: Dictionary = {}) -> Di
 		var el := circuit.add(type, nodes[0], nodes[1] if nodes.size() > 1 else -1, value, def, int(e["part_id"]),
 			nodes[2] if nodes.size() > 2 else -1)
 		el.pins = PackedInt32Array(nodes)
+		if type == "mcu":
+			attach_chip(el, str(e.get("code", "")))
 	return {"circuit": circuit, "net_node": net_node}
 
 
@@ -220,7 +275,7 @@ static func solve_circuit(circuit: Circuit, dt: float = 0.0) -> Result:
 	var batteries: Array[Element] = []
 	var opamps: Array[Element] = []
 	for el: Element in circuit.elements:
-		if el.type == "battery":
+		if el.type in SUPPLIES:
 			batteries.append(el)
 		elif el.type == "opamp":
 			opamps.append(el)
@@ -233,13 +288,36 @@ static func solve_circuit(circuit: Circuit, dt: float = 0.0) -> Result:
 			return r
 	# Op-amps swing from 0 V to the (first) battery's voltage.
 	# TODO(design): one supply per circuit; op-amps take the first battery's voltage.
-	var rail := batteries[0].value
+	var rail := 0.0
+	for bat: Element in batteries:
+		if bat.type == "battery":
+			rail = bat.value
+			break
 
 	var x := PackedFloat64Array()
+	for el: Element in circuit.elements:
+		if el.chip != null:
+			el.chip.supply_volts = rail
 	if dt <= 0.0:
 		for el: Element in circuit.elements:
 			el.on = false
 			el.mode = 0
+			if el.chip != null:
+				el.pwm_t = -1.0
+				_update_mcu(el, x)
+	r = _iterate(circuit, batteries, opamps, rail, dt)
+	if dt <= 0.0 and r.solved:
+		var cuts := _pwm_cuts(circuit)
+		if not cuts.is_empty():
+			r = _pwm_average(circuit, cuts, r, batteries, opamps, rail)
+	return r
+
+
+## Solves until every switching part (diodes, transistors, op-amps, gates, chips)
+## holds still, then measures currents and burns.
+static func _iterate(circuit: Circuit, batteries: Array[Element], opamps: Array[Element], rail: float, dt: float) -> Result:
+	var r := Result.new()
+	var x := PackedFloat64Array()
 	for iteration in MAX_ITERATIONS:
 		x = _solve_linear(circuit, batteries, opamps, rail, dt)
 		if x.is_empty():
@@ -268,6 +346,13 @@ static func solve_circuit(circuit: Circuit, dt: float = 0.0) -> Result:
 				"timer":
 					if _update_timer(el, x):
 						changed = true
+				"mcu":
+					# A time run steps the chip after each step (TransientSolver).
+					if dt <= 0.0 and el.chip != null and el.pwm_t < 0.0 and _update_mcu(el, x):
+						changed = true
+				_:
+					if GATES.has(el.type) and _update_gate(el, x, rail):
+						changed = true
 		if not changed:
 			break
 
@@ -290,7 +375,7 @@ static func solve_circuit(circuit: Circuit, dt: float = 0.0) -> Result:
 					r.burnt[el.part_id] = true
 			"pot":
 				i = (_v(x, el.a) - _v(x, el.c)) / _pot_sides(el)[0]
-			"battery":
+			"battery", "mains":
 				i = -x[n + batteries.find(el)]
 				var limit := el.def.max_current if el.def != null and el.def.max_current > 0.0 else 1.0
 				if absf(i) > limit:
@@ -301,6 +386,9 @@ static func solve_circuit(circuit: Circuit, dt: float = 0.0) -> Result:
 				i = _collector_current(el, x)
 				if el.def.max_current > 0.0 and i > el.def.max_current:
 					r.burnt[el.part_id] = true
+				# Collector-emitter breakdown (pins B, C, E = a, b, c).
+				if el.def.max_voltage > 0.0 and _v(x, el.b) - _v(x, el.c) > el.def.max_voltage:
+					r.burnt[el.part_id] = true
 			"opamp":
 				i = -x[n + batteries.size() + opamps.find(el)]
 				# Its output stage can only source or sink so much.
@@ -308,10 +396,32 @@ static func solve_circuit(circuit: Circuit, dt: float = 0.0) -> Result:
 					r.burnt[el.part_id] = true
 			"capacitor":
 				i = el.value / dt * (vd - el.v_prev) if dt > 0.0 else 0.0
+			"transformer":
+				i = _secondary_current(el, x)
+				if el.def.max_current > 0.0 and absf(i) > el.def.max_current:
+					r.burnt[el.part_id] = true
+			"inductor":
+				var gl := _inductor_g(el, dt)
+				i = gl[0] * vd + gl[1]
+				if el.def.max_current > 0.0 and absf(i) > el.def.max_current:
+					r.burnt[el.part_id] = true
 			"timer":
 				i = _timer_out_current(el, x)
 				if el.def.max_current > 0.0 and absf(i) > el.def.max_current:
 					r.burnt[el.part_id] = true
+			"mcu":
+				# The part's current: what its output pins source in all.
+				if el.chip != null:
+					for k in el.pins.size():
+						if not el.chip.pin_output[k]:
+							continue
+						var io := _mcu_pin_current(el, k, x, rail)
+						if el.def.max_current > 0.0 and absf(io) > el.def.max_current:
+							r.burnt[el.part_id] = true
+						i += io
+					var err := chip_error(el)
+					if err != "":
+						r.chip_errors[el.part_id] = err
 			"dff", "counter":
 				# The part's current: what its high output sources (Q, or the lit step).
 				for k: int in _digital_outputs(el):
@@ -320,6 +430,12 @@ static func solve_circuit(circuit: Circuit, dt: float = 0.0) -> Result:
 						r.burnt[el.part_id] = true
 					if _digital_high(el, k):
 						i = io
+			_:
+				if GATES.has(el.type):
+					# What the output sources (negative: sinks).
+					i = _gate_current(el, x, rail)
+					if el.def.max_current > 0.0 and absf(i) > el.def.max_current:
+						r.burnt[el.part_id] = true
 		if el.part_id >= 0:
 			r.currents[el.part_id] = i
 	# Clock edges last: the new states show from the next step.
@@ -330,6 +446,30 @@ static func solve_circuit(circuit: Circuit, dt: float = 0.0) -> Result:
 
 static func _v(x: PackedFloat64Array, node: int) -> float:
 	return 0.0 if node < 0 else x[node]
+
+
+## A transformer's secondary-to-primary turns ratio.
+static func _turns(el: Element) -> float:
+	return el.value / el.def.primary_voltage if el.def.primary_voltage > 0.0 else 0.0
+
+
+## The current a transformer's secondary delivers out of S1 (amps).
+static func _secondary_current(el: Element, x: PackedFloat64Array) -> float:
+	var p := el.pins
+	var vp := _v(x, p[0]) - _v(x, p[1])
+	var vs := _v(x, p[2]) - _v(x, p[3])
+	return (_turns(el) * vp - vs) / maxf(el.def.series_resistance, 1e-3)
+
+
+## An inductor's companion model: [g, held current] with i = g v + held (a -> b).
+## DC (dt = 0): just the winding.
+static func _inductor_g(el: Element, dt: float) -> Array[float]:
+	var r := maxf(el.def.series_resistance, 1e-3)
+	if dt <= 0.0:
+		return [1.0 / r, 0.0]
+	var l_dt := el.value / dt
+	var g := 1.0 / (r + l_dt)
+	return [g, g * l_dt * el.i_prev]
 
 
 static func _diode_current(el: Element, vd: float) -> float:
@@ -423,7 +563,7 @@ static func _solve_linear(circuit: Circuit, batteries: Array[Element], opamps: A
 				var sides := _pot_sides(el)
 				_stamp_g(a, el.a, el.c, 1.0 / sides[0])
 				_stamp_g(a, el.c, el.b, 1.0 / sides[1])
-			"battery":
+			"battery", "mains":
 				var k := n + batteries.find(el)
 				if el.a >= 0:
 					a[el.a][k] += 1.0
@@ -465,6 +605,24 @@ static func _solve_linear(circuit: Circuit, batteries: Array[Element], opamps: A
 						a[el.a][size] += gc * el.v_prev
 					if el.b >= 0:
 						a[el.b][size] -= gc * el.v_prev
+			"transformer":
+				# Ideal windings with the secondary's resistance r: the secondary is an EMF
+				# k Vp behind r, Is = g (k Vp − Vs) out of S1; the primary draws k Is.
+				var p := el.pins
+				var k := _turns(el)
+				var gt := 1.0 / maxf(el.def.series_resistance, 1e-3)
+				_stamp_g(a, p[2], p[3], gt)
+				_stamp_vccs(a, p[3], p[2], p[0], p[1], gt * k)
+				_stamp_vccs(a, p[0], p[1], p[0], p[1], gt * k * k)
+				_stamp_vccs(a, p[0], p[1], p[2], p[3], -gt * k)
+			"inductor":
+				# Norton: conductance g, and the held current g (L/dt) i_prev from a to b.
+				var gl := _inductor_g(el, dt)
+				_stamp_g(a, el.a, el.b, gl[0])
+				if el.a >= 0:
+					a[el.a][size] -= gl[1]
+				if el.b >= 0:
+					a[el.b][size] += gl[1]
 			"timer":
 				var p := el.pins
 				var go := 1.0 / TIMER_OUT_R
@@ -473,6 +631,18 @@ static func _solve_linear(circuit: Circuit, batteries: Array[Element], opamps: A
 				else:
 					_stamp_g(a, p[Pin555.OUT], p[Pin555.GND], go)
 					_stamp_g(a, p[Pin555.DIS], p[Pin555.GND], 1.0 / TIMER_DIS_R)
+			"mcu":
+				# Each output pin: its duty of the battery voltage behind DIGITAL_OUT_R.
+				# Inputs draw nothing.
+				if el.chip != null:
+					var gm := 1.0 / DIGITAL_OUT_R
+					for k in el.pins.size():
+						var node := el.pins[k]
+						if not el.chip.pin_output[k]:
+							continue
+						_stamp_g(a, node, -1, gm)
+						if node >= 0:
+							a[node][size] += gm * rail * _pin_drive(el, k)
 			"dff", "counter":
 				# Each output: the battery voltage or 0 V behind DIGITAL_OUT_R (Norton).
 				var gd := 1.0 / DIGITAL_OUT_R
@@ -481,7 +651,93 @@ static func _solve_linear(circuit: Circuit, batteries: Array[Element], opamps: A
 					_stamp_g(a, node, -1, gd)
 					if node >= 0 and _digital_high(el, k):
 						a[node][size] += gd * rail
+			_:
+				if GATES.has(el.type):
+					# Output (last pin): the battery voltage or 0 V behind DIGITAL_OUT_R.
+					var out := _gate_out(el)
+					_stamp_g(a, out, -1, 1.0 / DIGITAL_OUT_R)
+					if out >= 0 and el.mode == 1:
+						a[out][size] += rail / DIGITAL_OUT_R
 	return _gauss(a, size)
+
+
+## Gives a microcontroller element its chip, running `code` (compiled once per
+## distinct sketch). The chip's clock is its PartDef frequency (instructions a second).
+static func attach_chip(el: Element, code: String) -> void:
+	if not _sketches.has(code):
+		if _sketches.size() >= MAX_CACHED_SKETCHES:
+			_sketches.clear()
+		_sketches[code] = CCompiler.compile(code)
+	var hz := el.def.frequency if el.def != null and el.def.frequency > 0.0 else MCU_DEFAULT_HZ
+	el.chip = CMachine.new(_sketches[code], maxi(roundi(hz / 1000.0), 1))
+
+
+## The chip's compile error or crash, "" if it runs.
+static func chip_error(el: Element) -> String:
+	if el.chip == null:
+		return ""
+	if not el.chip.program.ok:
+		return el.chip.program.error
+	return el.chip.error if el.chip.crashed else ""
+
+
+## DC solve: the chip from power-on for MCU_DC_MS, its pins reading `x` (all 0 V if
+## empty). True if its outputs came out different.
+static func _update_mcu(el: Element, x: PackedFloat64Array) -> bool:
+	var chip := el.chip
+	var before := _mcu_outputs(chip)
+	var supply := chip.supply_volts
+	chip.reset()
+	chip.supply_volts = supply
+	for k in el.pins.size():
+		chip.pin_volts[k] = _v(x, el.pins[k]) if not x.is_empty() else 0.0
+	chip.run_until(MCU_DC_MS)
+	return _mcu_outputs(chip) != before
+
+
+## Per pin: -1 for an input, else its level 0..255.
+static func _mcu_outputs(chip: CMachine) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for k in CMachine.PIN_COUNT:
+		out.append(chip.pin_level[k] if chip.pin_output[k] else -1)
+	return out
+
+
+## Current out of an output pin (negative = sinking).
+static func _mcu_pin_current(el: Element, k: int, x: PackedFloat64Array, rail: float) -> float:
+	return (rail * _pin_drive(el, k) - _v(x, el.pins[k])) / DIGITAL_OUT_R
+
+
+## Time run: the chip's pins read the step's volts, then it runs to the step's end.
+static func advance_chip(el: Element, r: Result, dt: float) -> void:
+	for k in el.pins.size():
+		el.chip.pin_volts[k] = r.volts_at_node(el.pins[k])
+	el.chip_ms += dt * 1000.0
+	el.chip.run_until(el.chip_ms)
+
+
+## A logic gate's output node (its last pin).
+static func _gate_out(el: Element) -> int:
+	return el.pins[el.pins.size() - 1] if not el.pins.is_empty() else -1
+
+
+## Re-evaluates a gate from its input voltages (high above half the battery); true
+## if its output flipped.
+static func _update_gate(el: Element, x: PackedFloat64Array, rail: float) -> bool:
+	var ins: Array[int] = []
+	var n := el.pins.size() - 1
+	for k in n:
+		ins.append(1 if _v(x, el.pins[k]) > rail / 2.0 else 0)
+	var out := 1 if DigitalSolver.eval_gate(el.type, ins) == 1 else 0
+	if out == el.mode:
+		return false
+	el.mode = out
+	return true
+
+
+## Current out of a gate's output (negative = sinking).
+static func _gate_current(el: Element, x: PackedFloat64Array, rail: float) -> float:
+	return ((rail if el.mode == 1 else 0.0) - _v(x, _gate_out(el))) / DIGITAL_OUT_R
 
 
 ## Pin indexes of a digital chip's outputs.
@@ -525,6 +781,8 @@ static func _clock_digital(circuit: Circuit, x: PackedFloat64Array, rail: float)
 ## 555 latch after a solve; true if it changed. TRG under 1/3 of the supply sets it,
 ## THR over 2/3 resets it; an unpowered chip is reset.
 static func _update_timer(el: Element, x: PackedFloat64Array) -> bool:
+	if el.hold:
+		return false
 	var p := el.pins
 	var gnd := _v(x, p[Pin555.GND])
 	var supply := _v(x, p[Pin555.VCC]) - gnd
@@ -665,3 +923,63 @@ static func _pot_sides(el: Element) -> Array[float]:
 	var track := el.def.series_resistance
 	var w := clampf(el.value, 0.0, 1.0)
 	return [maxf(track * w, POT_MIN_R), maxf(track * (1.0 - w), POT_MIN_R)]
+
+
+## What output pin `k` drives, as a share of the battery: its duty, or in a PWM
+## stretch of a DC solve fully high (1) or low (0).
+static func _pin_drive(el: Element, k: int) -> float:
+	var duty := el.chip.pin_duty(k)
+	if el.pwm_t < 0.0:
+		return duty
+	return 1.0 if duty > el.pwm_t else 0.0
+
+
+## The PWM duties strictly between 0 and 1 of every chip's output pins, sorted: the
+## points where the cycle's stretches change (every pin's PWM starts high together).
+static func _pwm_cuts(circuit: Circuit) -> Array[float]:
+	var cuts: Array[float] = []
+	for el: Element in circuit.elements:
+		if el.chip == null:
+			continue
+		for k in el.pins.size():
+			var d := el.chip.pin_duty(k)
+			if d > 0.0 and d < 1.0 and not cuts.has(d):
+				cuts.append(d)
+	cuts.sort()
+	return cuts
+
+
+## A DC solve of a circuit with PWM pins: one solve per stretch of the cycle (pins
+## fully high or low, the chips as they are), averaged by the stretch's length.
+## Burns and shorts in any stretch count.
+static func _pwm_average(circuit: Circuit, cuts: Array[float], first: Result, batteries: Array[Element],
+		opamps: Array[Element], rail: float) -> Result:
+	var bounds: Array[float] = [0.0]
+	bounds.append_array(cuts)
+	bounds.append(1.0)
+	var out := Result.new()
+	out.solved = true
+	out.chip_errors = first.chip_errors
+	for s in bounds.size() - 1:
+		var w := bounds[s + 1] - bounds[s]
+		for el: Element in circuit.elements:
+			if el.chip != null:
+				el.pwm_t = (bounds[s] + bounds[s + 1]) / 2.0
+		var r := _iterate(circuit, batteries, opamps, rail, 0.0)
+		if not r.solved:
+			out = r
+			break
+		if r.error != "":
+			out.error = r.error
+		if out.node_volts.is_empty():
+			out.node_volts.resize(r.node_volts.size())
+			out.node_volts.fill(0.0)
+		for i in r.node_volts.size():
+			out.node_volts[i] += w * r.node_volts[i]
+		for id: int in r.currents:
+			out.currents[id] = float(out.currents.get(id, 0.0)) + w * float(r.currents[id])
+		for id: int in r.burnt:
+			out.burnt[id] = true
+	for el: Element in circuit.elements:
+		el.pwm_t = -1.0
+	return out

@@ -141,14 +141,21 @@ func _card(run: RunState, index: int) -> Control:
 	facts.add_theme_font_size_override("bold_font_size", 8)
 	var gold := "[color=#ffd84a]%s[/color]"
 	var lines: Array[String] = []
-	if job.spec_type == "analog" or job.spec_type == "waveform":
-		lines.append("BATTERY  %s" % Units.supply(float(job.spec["supply"])))
+	if job.spec.has("logic"):
+		lines.append("%s  %s" % [supply_name(job.spec), supply_value(job.spec)])
+		for o: Dictionary in hybrid_outputs(job.spec):
+			lines.append(hybrid_output_text(job.spec, o))
+	elif job.spec_type == "analog" or job.spec_type == "waveform":
+		lines.append("%s  %s" % [supply_name(job.spec), supply_value(job.spec)])
 		for c: Dictionary in job.spec["checks"]:
 			lines.append(check_text(c, job.spec))
 	else:
 		lines.append("SPEC  %s" % _spec_summary(job))
 	lines.append(("FEE  " + gold + "    PAY  " + gold) % ["$%d" % job.get_fee(bal), "$%d" % job.get_payout(bal)])
 	lines.append(("TARGET  " + gold) % str(job.get_target_score(bal)))
+	if job.par_tokens > 0:
+		# Embedded: the code par (lean code at or under it earns a mult).
+		lines.append(("CODE PAR  " + gold) % ("%d TOKENS" % job.par_tokens))
 	# Parts the hand is short of for the known minimal build (other builds may exist).
 	var missing := run.missing_parts(job)
 	if not missing.is_empty():
@@ -162,6 +169,8 @@ func _card(run: RunState, index: int) -> Control:
 		var mod: String = MODIFIER_TEXT.get(job.modifier, job.modifier.to_upper())
 		if job.modifier == "penny_pincher":
 			mod = mod % job.get_part_limit(bal)
+			if job.token_limit > 0:
+				mod += "\nMax %d code tokens" % job.token_limit
 		lines.append("[color=#ff5a5a][b]%s[/b][/color]" % mod)
 	facts.text = "\n".join(lines)
 	col.add_child(facts)
@@ -169,8 +178,19 @@ func _card(run: RunState, index: int) -> Control:
 	var accept := Button.new()
 	accept.focus_mode = Control.FOCUS_NONE
 	accept.custom_minimum_size = Vector2(0, 24)
-	accept.text = "ACCEPT" if run.can_accept(index) else "CAN'T AFFORD"
-	accept.disabled = not run.can_accept(index)
+	# Short of parts: the button buys them and accepts in one go (user decision).
+	accept.text = "ACCEPT"
+	if not missing.is_empty():
+		var parts_cost := run.missing_parts_cost(job)
+		if run.can_take(index):
+			accept.text = "BUY $%d & ACCEPT" % parts_cost
+			accept.tooltip_text = "Buys the parts this job NEEDS ($%d, straight into your hand), then pays the fee." % parts_cost
+		else:
+			accept.text = "CAN'T AFFORD"
+			accept.tooltip_text = "The fee plus the parts this job NEEDS cost more than you have."
+	elif not run.can_take(index):
+		accept.text = "CAN'T AFFORD"
+	accept.disabled = not run.can_take(index)
 	accept.add_theme_font_override("font", CgiFonts.display(900))
 	accept.add_theme_font_size_override("font_size", 10)
 	if job.is_boss:
@@ -191,9 +211,116 @@ static func check_text(c: Dictionary, spec: Dictionary = {}) -> String:
 	return text
 
 
+## Hybrid specs (spec "logic"): each output (LED or LOAD) once, in check order:
+## {"name": label, "on": a check with its window (or {} if never on),
+##  "checks": {row: index into spec checks}}.
+static func hybrid_outputs(spec: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var by_name: Dictionary = {}
+	var checks: Array = spec.get("checks", [])
+	for i in checks.size():
+		var c: Dictionary = checks[i]
+		var name := check_name(c)
+		if not by_name.has(name):
+			by_name[name] = {"name": name, "on": {}, "checks": {}}
+			out.append(by_name[name])
+		var o: Dictionary = by_name[name]
+		(o["checks"] as Dictionary)[int(c.get("level", 0))] = i
+		if not c.get("off", false) and (o["on"] as Dictionary).is_empty():
+			o["on"] = c
+	return out
+
+
+## A hybrid row's inputs as bits, "01" (an analog input reads 1 at its higher level).
+static func row_bits(spec: Dictionary, r: int) -> String:
+	var logic: Dictionary = spec.get("logic", {})
+	var rows: Array = logic.get("rows", [])
+	var bits := ""
+	for k in (logic.get("inputs", []) as Array).size():
+		var top := 0.0
+		for row: Array in rows:
+			top = maxf(top, float(row[k]))
+		bits += "1" if top > 0.0 and is_equal_approx(float((rows[r] as Array)[k]), top) else "0"
+	return bits
+
+
+## "LED  10 ±3 mA" and, under it, when the output must be on in words:
+## "ON WHEN A AND B ARE ON".
+static func hybrid_output_text(spec: Dictionary, o: Dictionary) -> String:
+	var on: Dictionary = o["on"]
+	if on.is_empty():
+		return "%s  OFF" % o["name"]
+	var rows: Array[String] = []
+	var checks: Array = spec["checks"]
+	for r: int in o["checks"]:
+		if not (checks[int(o["checks"][r])] as Dictionary).get("off", false):
+			rows.append(row_bits(spec, r))
+	return "%s  %s\n[color=#c890ff]ON WHEN %s[/color]" % [o["name"], _nobreak(want_text(on)),
+		when_text((spec["logic"] as Dictionary).get("inputs", []), rows, (spec["logic"] as Dictionary).get("analog", []))]
+
+
+## The rows an output is on in (bits, as row_bits gives them) as words for two
+## inputs: "A AND B ARE ON", "A OR B IS ON", "A AND B DIFFER", "A IS ON AND B IS
+## OFF"... An analog input (SIG) is HIGH or LOW instead of ON or OFF.
+static func when_text(ins: Array, rows: Array[String], analog: Array = []) -> String:
+	if ins.size() != 2 or rows.is_empty():
+		return " OR ".join(rows)
+	var word := func(k: int, bit: String) -> String:
+		if analog.has(ins[k]):
+			return "HIGH" if bit == "1" else "LOW"
+		return "ON" if bit == "1" else "OFF"
+	var a := str(ins[0])
+	var b := str(ins[1])
+	var both_logic := not analog.has(a) and not analog.has(b)
+	match rows.size():
+		1:
+			var r := rows[0]
+			if both_logic and r[0] == r[1]:
+				return "%s AND %s ARE %s" % [a, b, word.call(0, r[0])]
+			return "%s IS %s AND %s IS %s" % [a, word.call(0, r[0]), b, word.call(1, r[1])]
+		3:
+			# On in every row but one: either input away from that row's value.
+			var off_row := ""
+			for bits: String in ["00", "01", "10", "11"]:
+				if not rows.has(bits):
+					off_row = bits
+			var x := "1" if off_row[0] == "0" else "0"
+			var y := "1" if off_row[1] == "0" else "0"
+			if both_logic and x == y:
+				return "%s OR %s IS %s" % [a, b, word.call(0, x)]
+			return "%s IS %s OR %s IS %s" % [a, word.call(0, x), b, word.call(1, y)]
+		2:
+			if rows.has("01") and rows.has("10"):
+				return "%s AND %s DIFFER" % [a, b] if both_logic else "%s IS %s AND %s IS %s, OR %s IS %s AND %s IS %s" % [
+					a, word.call(0, "1"), b, word.call(1, "0"), a, word.call(0, "0"), b, word.call(1, "1")]
+			if rows.has("00") and rows.has("11"):
+				return "%s AND %s MATCH" % [a, b] if both_logic else "%s IS %s AND %s IS %s, OR %s IS %s AND %s IS %s" % [
+					a, word.call(0, "1"), b, word.call(1, "1"), a, word.call(0, "0"), b, word.call(1, "0")]
+			# The two rows share one input's value: only that input matters.
+			if rows[0][0] == rows[1][0]:
+				return "%s IS %s" % [a, word.call(0, rows[0][0])]
+			return "%s IS %s" % [b, word.call(1, rows[0][1])]
+	return "ALWAYS"
+
+
+## What powers a job: "BATTERY" or "MAINS".
+static func supply_name(spec: Dictionary) -> String:
+	return "MAINS" if spec.has("mains") else "BATTERY"
+
+
+## "9 V" for a battery, "230 V 50 Hz" for mains.
+static func supply_value(spec: Dictionary) -> String:
+	if spec.has("mains"):
+		var m: Dictionary = spec["mains"]
+		return "%s V %s Hz" % [Units.num(float(m["volts"])), Units.num(float(m["hz"]))]
+	return Units.supply(float(spec.get("supply", 0.0)))
+
+
 ## What a check measures: the probe, LED or load label.
 static func check_name(c: Dictionary) -> String:
 	match str(c["kind"]):
+		"dc":
+			return str(c["probe"])
 		"voltage":
 			return str(c["probe"])
 		"power":
@@ -202,6 +329,8 @@ static func check_name(c: Dictionary) -> String:
 			return str(c["led"]) if c.has("led") else str(c["probe"])
 		"order":
 			return "ORDER"
+		"coil":
+			return "COIL"
 	return str(c["led"])
 
 
@@ -214,6 +343,13 @@ static func power_in_watts(c: Dictionary) -> bool:
 ## "271 ±41 mW", "1.08 ±0.16 W", or "OFF" for an LED that must stay dark.
 ## Timing: "1.2 ±0.2 Hz" (+ "70 ±7% ON"), "ON AT 1.5 ±0.2 s", "5 V AT 1.5 ±0.2 s".
 static func want_text(c: Dictionary) -> String:
+	if c["kind"] == "dc":
+		return "%s ±%s V\nRIPPLE < %s V" % [Units.num(float(c["target"])), Units.num(float(c["tol"])), Units.num(float(c["ripple"]), 2)]
+	if c["kind"] == "state":
+		# A thermostat's ON/OFF per SIG step: "ON OFF" in order.
+		if c.has("text"):
+			return str(c["text"])
+		return " ".join((c["phases"] as Array).map(func(ph: Array) -> String: return "ON" if ph[2] else "OFF"))
 	if c["kind"] == "order":
 		return "-".join(range(1, (c["leds"] as Array).size() + 1).map(func(k: int) -> String: return str(k)))
 	if c["kind"] == "blink":
@@ -243,10 +379,18 @@ static func _nobreak(s: String) -> String:
 
 ## "A B > Y" from the truth table's terminals.
 static func _spec_summary(job: JobDef) -> String:
-	if job.spec_type != "truth_table":
-		return job.spec_type
 	var ins: Array = job.spec.get("inputs", [])
 	var outs: Array = job.spec.get("outputs", [])
+	if job.spec_type == "sequence":
+		# "CLK A > Y  ·  8 TICKS": clocked logic, one row per tick.
+		var terms := [str(job.spec.get("clock", "CLK"))] + ins
+		return "%s  >  %s\n%d TICKS, FLIP-FLOPS" % [" ".join(terms), " ".join(outs), (job.spec.get("rows", []) as Array).size()]
+	if job.spec_type != "truth_table":
+		return job.spec_type
+	if job.spec.has("display"):
+		# "A B > 7-SEG": the display, not its seven pin names.
+		var def := PartLibrary.get_def(str((job.spec["display"] as Dictionary).get("part", "")))
+		return "%s  >  %s" % [" ".join(ins), def.get_short_name() if def != null else "DISPLAY"]
 	return "%s  >  %s" % [" ".join(ins), " ".join(outs)]
 
 

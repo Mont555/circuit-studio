@@ -7,7 +7,10 @@ shader_type canvas_item;
 
 // 0 generic box, 1 AND, 2 OR, 3 XOR, 4 NAND, 5 NOR, 6 NOT, 7 input, 8 output, 9 badge,
 // 10 axial (resistor / diode / Zener), 11 LED, 12 battery, 13 op-amp, 14 transistor
-// (TO-92), 15 potentiometer (trimmer), 16 ground symbol
+// (TO-92), 15 potentiometer (trimmer), 16 ground symbol, 17 inductor (copper coil),
+// 18 transformer (laminated core + two windings), 19 mains (plug block + sine plate),
+// 20 7-segment display, 21 LED bar graph (both: bezel + glass window, lit by `segs`),
+// 22 microcontroller dev board (board, black chip, chrome pin studs, glass power LED)
 uniform int shape = 0;
 uniform int rot = 0;
 uniform bool mirrored = false;
@@ -35,8 +38,19 @@ uniform float glow = 0.0;
 uniform bool burnt = false;
 // Potentiometer: wiper position 0..1, turns the knob's slot from -135 to +135 degrees.
 uniform float dial = 0.5;
+// Gate output bubble: -1 the shape's own (NAND, NOR, NOT have one), 0 none (buffer),
+// 1 added (XNOR).
+uniform int bubble = -1;
+// Displays: bit i lights the segment (a..g) or bar (1..4) on pin i.
+uniform int segs = 0;
 
 varying vec2 cell;
+
+// Microcontroller (shape 22): a 6-pin DIP, in part-local cells. Legs at x 0 and 4,
+// y 1, 3, 5; the body between them, its pin-1 notch at the top.
+const vec2 MCU_BODY_C = vec2(2.0, 3.0);
+const vec2 MCU_BODY_H = vec2(1.45, 2.85);
+const float MCU_LEG_X = 0.36;
 
 vec2 to_local(vec2 c) {
 	// Inverse of PlacedPart.transform_offset: undo rotation, then mirror.
@@ -88,7 +102,8 @@ float sd_base(vec2 p) {
 		return sd_or(p);
 	} else if (shape == 3) {
 		float arc = max(abs(length(p - vec2(-1.1125, 1.0)) - 2.3125) - 0.08, abs(p.y - 1.0) - 1.25);
-		return min(sd_or(p - vec2(0.3, 0.0)), arc);
+		float xo = min(sd_or(p - vec2(0.3, 0.0)), arc);
+		return bubble == 1 ? min(xo, sd_circle(p, vec2(3.82, 1.0), 0.2)) : xo;
 	} else if (shape == 4) {
 		return min(sd_and(p, 0.7, 1.75, 1.35), sd_circle(p, vec2(3.33, 1.0), 0.22));
 	} else if (shape == 5) {
@@ -97,7 +112,7 @@ float sd_base(vec2 p) {
 	} else if (shape == 6) {
 		vec2 tip = vec2(2.25, 0.0);
 		float tri = max(0.55 - p.x, max(dot(p - tip, normalize(vec2(0.75, -1.65))), dot(p - tip, normalize(vec2(0.75, 1.65)))));
-		return min(tri, sd_circle(p, vec2(2.47, 0.0), 0.2));
+		return bubble == 0 ? tri : min(tri, sd_circle(p, vec2(2.47, 0.0), 0.2));
 	} else if (shape == 7) {
 		return sd_box(p, vec2(-1.0, 0.0), vec2(0.82), 0.3);
 	} else if (shape == 8) {
@@ -125,6 +140,19 @@ float sd_base(vec2 p) {
 		float d = sd_box(p, vec2(0.0, 1.0), vec2(0.86, 0.12), 0.08);
 		d = min(d, sd_box(p, vec2(0.0, 1.38), vec2(0.56, 0.12), 0.08));
 		return min(d, sd_box(p, vec2(0.0, 1.74), vec2(0.26, 0.12), 0.08));
+	} else if (shape == 17) {
+		// Coil: an axial body a little fatter than a resistor (turns shaded in fragment()).
+		return sd_box(p, vec2(2.0, 0.0), vec2(1.45, 0.55), 0.5);
+	} else if (shape == 18) {
+		// Transformer: the laminated steel core block.
+		return sd_box(p, vec2(2.0, 2.0), vec2(1.78, 1.78), 0.18);
+	} else if (shape == 19) {
+		// Mains: a tall plug block on the body rect.
+		return sd_box(p, bc, bh - vec2(0.12), 0.32);
+	} else if (shape == 22) {
+		// Microcontroller: the DIP's black body, a half-round pin-1 notch in its top end.
+		float notch = 0.3 - length(p - vec2(MCU_BODY_C.x, MCU_BODY_C.y - MCU_BODY_H.y));
+		return smax(sd_box(p, MCU_BODY_C, MCU_BODY_H, 0.16), notch, 0.05);
 	}
 	return sd_box(p, bc, bh - vec2(0.12), 0.2);
 }
@@ -135,6 +163,13 @@ float sd_pot_slot(vec2 p) {
 	float ang = mix(-2.356, 2.356, clamp(dial, 0.0, 1.0));
 	vec2 r = vec2(q.x * cos(ang) + q.y * sin(ang), -q.x * sin(ang) + q.y * cos(ang));
 	return sd_box(r, vec2(0.0), vec2(0.09, 0.48), 0.03);
+}
+
+// Mains: a raised sine wave (the AC symbol) across the top of the block.
+float sd_sine(vec2 p) {
+	vec2 q = p - vec2(0.0, 1.35);
+	float wave = abs(q.y - 0.26 * sin(q.x * 4.6)) - 0.1;
+	return max(wave, abs(q.x) - 0.6);
 }
 
 // Second layer: domes on terminals.
@@ -150,13 +185,102 @@ float sd_top(vec2 p) {
 	} else if (shape == 15) {
 		// Pot knob; its slot is shaded in fragment() (sd_pot_slot).
 		return sd_circle(p, vec2(2.0, 0.0), 0.66);
+	} else if (shape == 18) {
+		// Primary and secondary windings: copper bobbins on each side of the core.
+		return min(sd_box(p, vec2(1.0, 2.0), vec2(0.55, 1.45), 0.3), sd_box(p, vec2(3.0, 2.0), vec2(0.55, 1.45), 0.3));
+	} else if (shape == 19) {
+		return sd_sine(p);
+	} else if (shape == 20 || shape == 21) {
+		// Smoked glass window in the bezel, right of the pin letters.
+		return sd_box(p, vec2(2.9, 3.0), vec2(1.8, 3.55), 0.22);
 	}
 	return 1000.0;
 }
 
+// 7-segment geometry: one segment (pin i: a..g) of a slightly italic digit.
+float sd_segment(vec2 p, int i) {
+	vec2 q = vec2(p.x + (p.y - 3.0) * 0.12, p.y);
+	float l = 2.05;
+	float r = 3.85;
+	float top = 0.35;
+	float mid = 3.0;
+	float bot = 5.65;
+	float w = 0.21;
+	float gap = 0.2;
+	vec2 c;
+	vec2 h;
+	if (i == 0 || i == 3 || i == 6) {
+		float y = i == 0 ? top : (i == 3 ? bot : mid);
+		c = vec2((l + r) * 0.5, y);
+		h = vec2((r - l) * 0.5 - gap, w);
+	} else {
+		float x = (i == 1 || i == 2) ? r : l;
+		bool upper = i == 1 || i == 5;
+		c = vec2(x, upper ? (top + mid) * 0.5 : (mid + bot) * 0.5);
+		h = vec2(w, (upper ? mid - top : bot - mid) * 0.5 - gap);
+	}
+	return sd_box(q, c, h, w * 0.95);
+}
+
+// Bar graph: bar i (pin i: 1..4) beside its pin, bar 1 at the top (user decision).
+float sd_bar(vec2 p, int i) {
+	return sd_box(p, vec2(2.95, 2.0 * float(i)), vec2(1.45, 0.55), 0.14);
+}
+
+// Lit colour of a bar: green, green, amber, red from bar 1 (top) to bar 4.
+vec3 bar_color(int i) {
+	return i < 2 ? vec3(0.25, 1.0, 0.35) : (i == 2 ? vec3(1.0, 0.75, 0.15) : vec3(1.0, 0.2, 0.15));
+}
+
+// Display segments / bars: dim when off, glowing when lit (with a halo on the glass).
+vec4 display_light(vec2 lp, float aa) {
+	int count = shape == 20 ? 7 : 4;
+	vec3 col = vec3(0.0);
+	float alpha = 0.0;
+	float halo = 0.0;
+	vec3 halo_col = vec3(0.0);
+	for (int i = 0; i < 7; i++) {
+		if (i >= count) {
+			break;
+		}
+		float d = shape == 20 ? sd_segment(lp, i) : sd_bar(lp, i);
+		bool on = ((segs >> i) & 1) == 1;
+		vec3 lit = shape == 20 ? vec3(1.0, 0.16, 0.1) : bar_color(i);
+		float cov = clamp(0.5 - d / aa, 0.0, 1.0);
+		if (cov > 0.0) {
+			// Lit: hot core fading to the colour at the edge; off: a dim ghost.
+			// (Bars are wide: a gentler core, or they wash out to white.)
+			float core = clamp(-d * 3.5, 0.0, shape == 20 ? 0.6 : 0.22);
+			vec3 c = on ? mix(lit, vec3(1.0, 0.92, 0.85), core) : lit * 0.16;
+			col = mix(col, c, cov);
+			alpha = max(alpha, cov);
+		}
+		if (on) {
+			float g = exp(-max(d, 0.0) * 5.0) * 0.55;
+			if (g > halo) {
+				halo = g;
+				halo_col = lit;
+			}
+		}
+	}
+	vec4 o = vec4(halo_col, halo);
+	return vec4(mix(o.rgb, col, alpha), max(o.a, alpha));
+}
+
+// Extra layer (microcontroller only): 2 = the chrome legs, drawn under the body.
+float sd_extra(vec2 p, int layer) {
+	if (shape != 22) {
+		return 1000.0;
+	}
+	// The DIP's chrome legs: three a side, one per pin (y 1, 3, 5).
+	float y = clamp(floor(p.y / 2.0) * 2.0 + 1.0, 1.0, 5.0);
+	float x = p.x < 2.0 ? MCU_LEG_X : 4.0 - MCU_LEG_X;
+	return sd_box(p, vec2(x, y), vec2(0.3, 0.17), 0.07);
+}
+
 float sdl(int layer, vec2 c) {
 	vec2 p = to_local(c);
-	return layer == 0 ? sd_base(p) : sd_top(p);
+	return layer == 0 ? sd_base(p) : (layer == 1 ? sd_top(p) : sd_extra(p, layer));
 }
 
 // Classic ray-traced chrome: sky above the horizon, brown floor below.
@@ -218,6 +342,9 @@ void fragment() {
 
 	vec2 shadow_offset = vec2(0.16, 0.26);
 	float ds = min(sdl(0, c - shadow_offset), sdl(1, c - shadow_offset));
+	if (shape == 22) {
+		ds = min(ds, sdl(2, c - shadow_offset));
+	}
 	vec4 o = vec4(0.0, 0.0, 0.0, 0.5 * (1.0 - smoothstep(-0.1, 0.3, ds)));
 
 	// Per-pixel body colour: resistor colour bands, battery copper top.
@@ -231,6 +358,14 @@ void fragment() {
 		}
 	} else if (shape == 12 && lp.y < 1.25) {
 		base_col = vec3(0.86, 0.5, 0.16);
+	} else if (shape == 17) {
+		// Copper wire turns: bright wire, dark gaps between the turns.
+		float turn = abs(fract((lp.x - 2.0) * 4.2) - 0.5);
+		base_col *= mix(0.45, 1.0, smoothstep(0.08, 0.22, turn));
+	} else if (shape == 18) {
+		// Core laminations: thin dark seams across the steel.
+		float seam = abs(fract(lp.y * 3.0) - 0.5);
+		base_col *= mix(0.7, 1.0, smoothstep(0.42, 0.34, seam));
 	}
 	vec3 top_col = burnt ? vec3(0.22, 0.2, 0.2) : accent_color * (0.55 + 0.45 * clamp(glow, 0.0, 1.0));
 
@@ -241,6 +376,14 @@ void fragment() {
 		o = vec4(mix(o.rgb, accent_color + vec3(0.25), halo), max(o.a, halo));
 	}
 
+	if (shape == 22) {
+		// The DIP's chrome legs go under its body; a dimple marks pin 1.
+		float d2 = sdl(2, c);
+		vec4 s2 = shade(2, c, d2, max(fwidth(d2), 0.0001), 0.12, 1, vec3(1.0));
+		o = vec4(mix(o.rgb, s2.rgb, s2.a), s2.a + o.a * (1.0 - s2.a));
+		float dimple = length(lp - vec2(MCU_BODY_C.x - MCU_BODY_H.x + 0.75, MCU_BODY_C.y - MCU_BODY_H.y + 0.45)) - 0.15;
+		base_col *= mix(0.35, 1.0, smoothstep(-0.03, 0.03, dimple));
+	}
 	vec4 b = shade(0, c, d0, aa0, base_bevel, base_mat, base_col);
 	o = vec4(mix(o.rgb, b.rgb, b.a), b.a + o.a * (1.0 - b.a));
 	vec4 t = shade(1, c, d1, aa1, top_bevel, top_mat, top_col);
@@ -256,7 +399,17 @@ void fragment() {
 		float lip = smoothstep(0.05, 0.0, abs(sd_pot_slot(lp - vec2(0.0, 0.05)) - 0.0)) * step(0.0, sl);
 		t.rgb += vec3(0.18) * lip;
 	}
+	if (shape == 18) {
+		// Copper winding turns on the bobbins.
+		float turn = abs(fract(lp.y * 4.0) - 0.5);
+		t.rgb *= mix(0.55, 1.0, smoothstep(0.06, 0.2, turn));
+	}
 	o = vec4(mix(o.rgb, t.rgb, t.a), t.a + o.a * (1.0 - t.a));
+	if ((shape == 20 || shape == 21) && t.a > 0.0) {
+		// Segments shine through the glass window.
+		vec4 dl = display_light(lp, max(length(fwidth(lp)), 0.0001));
+		o.rgb = mix(o.rgb, dl.rgb, dl.a * t.a);
+	}
 
 	o.rgb = mix(o.rgb, tint.rgb, tint.a);
 	COLOR = o * vc;

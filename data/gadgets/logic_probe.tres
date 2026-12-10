@@ -11,7 +11,7 @@ rarity = "common"
 price = 5
 description = "+3 mult if the circuit uses only logic gates"
 effect_script = ExtResource("2_effect")
-modes = PackedStringArray("logic")
+modes = PackedStringArray("digital")
 params = {
 "mult": 3.0
 }

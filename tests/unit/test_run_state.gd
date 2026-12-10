@@ -230,7 +230,7 @@ func _coupon_run() -> RunState:
 	return RunState.new(balance, 99, Catalog.jobs("res://tests/fixtures/jobs/"), [], pool)
 
 
-func test_shop_coupons_name_a_gate() -> void:
+func test_shop_coupons_name_a_drawer_part() -> void:
 	var run := _coupon_run()
 	_play_reference(run)
 	run.money = 1000
@@ -238,7 +238,8 @@ func test_shop_coupons_name_a_gate() -> void:
 		for c: ConsumableDef in run.shop_consumables:
 			var def := PartLibrary.get_def(c.part_id)
 			assert_not_null(def)
-			assert_eq(def.category, "logic")
+			assert_true(RunState.drawer_parts("digital").has(def), "a Digital part")
+			assert_false(def.is_label())
 			assert_string_contains(c.display_name, c.part_id.to_upper())
 		run.reroll_shop()
 
@@ -284,13 +285,64 @@ func test_penny_pincher_blocks_test_over_limit() -> void:
 
 func test_new_run_deals_a_hand_from_the_start_deck() -> void:
 	var run := _run()
-	assert_eq(run.deck.size(), balance.logic_start_deck.size())
+	assert_eq(run.deck.size(), balance.digital_start_deck.size())
 	assert_eq(run.deck.hand.size(), balance.hand_size)
 	for id: String in run.deck.hand:
-		assert_true(balance.logic_start_deck.has(id))
+		assert_true(balance.digital_start_deck.has(id))
 	run.start(3, "analog")
 	assert_eq(run.deck.size(), balance.analog_start_deck.size())
-	assert_true(run.deck.hand.has("resistor"))
+	for id: String in run.deck.hand:
+		assert_true(balance.analog_start_deck.has(id), "an analog hand")
+
+
+## User decision: in Analog any of the mode's parts can turn up in the starting hand,
+## so its start deck holds at least one card of every drawer part (labels aside).
+## Digital's drawer shows every digital part, but a run starts with the gates alone
+## (user decision): the rest come from the shop.
+func test_start_deck_holds_every_drawer_part() -> void:
+	var deck := balance.start_deck("analog")
+	for def: PartDef in RunState.drawer_parts("analog"):
+		if def.category == "label":
+			continue
+		assert_true(deck.has(def.id), "analog start deck has %s" % def.id)
+	for mode: String in RunState.MODES:
+		for id: String in balance.start_deck(mode):
+			assert_true(RunState.drawer_parts(mode).has(PartLibrary.get_def(id)), "%s deals %s" % [mode, id])
+	for id: String in ["dff", "counter", "xnor", "buffer", "resistor", "capacitor"]:
+		assert_true(RunState.drawer_parts("digital").has(PartLibrary.get_def(id)), "Digital shows %s" % id)
+		assert_false(balance.start_deck("digital").has(id), "but doesn't start with %s" % id)
+	# User decision: the 555 comes with Digital's clocked jobs, never as a card: the
+	# drawer still shows it (greyed), but no deck or shop has it.
+	for mode: String in RunState.MODES:
+		assert_false(balance.start_deck(mode).has("timer555"), "%s deals no 555 card" % mode)
+		var run := RunState.new(balance, 3, [], [], [], mode)
+		assert_false(run.shop_parts.has(PartLibrary.get_def("timer555")), "%s sells no 555" % mode)
+
+
+## User decision (repeated): the drawer shows EVERY part of the mode, greyed when
+## the player holds none. Hybrid is both sides, so it shows every part of Digital
+## and Analog. Never trim the drawer to what jobs need.
+func test_drawer_shows_every_part_of_the_mode() -> void:
+	var digital := RunState.drawer_parts("digital")
+	for id: String in ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "timer555", "dff", "counter",
+			"resistor", "capacitor"]:
+		assert_true(digital.has(PartLibrary.get_def(id)), "Digital shows %s" % id)
+	var hybrid := RunState.drawer_parts("hybrid")
+	for mode: String in ["digital", "analog"]:
+		for d: PartDef in RunState.drawer_parts(mode):
+			assert_true(hybrid.has(d), "Hybrid shows %s (from %s)" % [d.id, mode])
+
+
+## User decision: the drawer is grouped (gates, chips, passives, semiconductors).
+func test_drawer_order() -> void:
+	var ids: Array = RunState.drawer_parts("digital").map(func(d: PartDef) -> String: return d.id)
+	assert_eq(ids, ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer", "timer555", "dff", "counter",
+		"resistor", "capacitor"])
+	for id: String in RunState.DRAWER_ORDER:
+		assert_not_null(PartLibrary.get_def(id), "%s is a part" % id)
+	for m: String in RunState.MODES:
+		for d: PartDef in RunState.drawer_parts(m):
+			assert_true(d.is_label() or RunState.DRAWER_ORDER.has(d.id), "%s has a drawer place" % d.id)
 
 
 func test_session_limits_parts_to_the_hand() -> void:
@@ -324,7 +376,12 @@ func test_used_parts_are_replaced_after_a_job() -> void:
 
 
 func test_resistor_tin_keeps_used_resistors_in_hand() -> void:
+	# A run whose opening hand holds a resistor.
 	var run := RunState.new(balance, 3, [], [], [], "analog")
+	for seed in range(3, 60):
+		run.start(seed, "analog")
+		if run.deck.hand.has("resistor"):
+			break
 	run.gadgets.append((load("res://data/gadgets/resistor_tin.tres") as GadgetDef).instantiate())
 	run.accept(0)
 	var resistors := run.deck.hand_count("resistor")
@@ -361,7 +418,7 @@ func test_buy_part_card_adds_it_to_the_inventory() -> void:
 	run.money = 50
 	# Every part of the mode is for sale (no labels such as ground).
 	var ids: Array = run.shop_parts.map(func(d: PartDef) -> String: return d.id)
-	var mode_parts: Array = RunState.drawer_parts("logic").filter(func(d: PartDef) -> bool: return not d.is_label()) \
+	var mode_parts: Array = RunState.drawer_parts("digital").filter(func(d: PartDef) -> bool: return not d.is_label() and not RunState.JOB_SUPPLIED_PARTS.has(d.id)) \
 		.map(func(d: PartDef) -> String: return d.id)
 	assert_eq(ids, mode_parts)
 	var def := run.shop_parts[0]
@@ -369,31 +426,125 @@ func test_buy_part_card_adds_it_to_the_inventory() -> void:
 	assert_true(run.buy_part(0))
 	assert_eq(run.money, 50 - def.price)
 	assert_eq(run.deck.size(), cards + 1)
-	assert_eq(run.deck.count(def.id), balance.logic_start_deck.count(def.id) + 1)
+	assert_eq(run.deck.count(def.id), balance.digital_start_deck.count(def.id) + 1)
 	assert_true(run.buy_part(0), "parts never sell out")
-	assert_eq(run.deck.count(def.id), balance.logic_start_deck.count(def.id) + 2)
+	assert_eq(run.deck.count(def.id), balance.digital_start_deck.count(def.id) + 2)
 	run.money = 0
 	assert_false(run.buy_part(0), "but they cost money")
 
 
-func test_hand_covers_reference_build() -> void:
+## Sets the whole inventory: `hand` in hand, `piles` in the draw pile.
+func _inventory(run: RunState, hand: Array, piles: Array = []) -> void:
+	run.deck.hand.assign(hand)
+	run.deck.draw_pile.assign(piles)
+	run.deck.discard_pile.clear()
+
+
+func test_owning_the_reference_build_counts_the_whole_inventory() -> void:
 	var run := _run()
 	var job := JobDef.new()
 	job.reference_parts = PackedStringArray(["and", "and"])
-	run.deck.hand.assign(["and", "or"])
-	assert_false(run.hand_covers(job))
-	run.deck.hand.append("and")
-	assert_true(run.hand_covers(job))
+	_inventory(run, ["and", "or"])
+	assert_false(run.owns_parts_for(job))
+	_inventory(run, ["and", "or"], ["and"])
+	assert_true(run.owns_parts_for(job), "a card in the draw pile is owned: swaps dig for it")
 
 
-func test_missing_parts_lists_what_the_hand_is_short_of() -> void:
+func test_missing_parts_lists_what_the_inventory_is_short_of() -> void:
 	var run := _run()
 	var job := JobDef.new()
 	job.reference_parts = PackedStringArray(["xor", "and", "and", "not"])
-	run.deck.hand.assign(["and", "or"])
+	_inventory(run, ["and", "or"])
 	assert_eq(run.missing_parts(job), {"and": 1, "not": 1, "xor": 1})
-	run.deck.hand.assign(["and", "and", "not", "xor"])
+	_inventory(run, ["and", "not"], ["xor", "and"])
 	assert_true(run.missing_parts(job).is_empty())
+
+
+## User decision: a job you lack the parts for can't be accepted; buying them
+## unlocks it.
+func test_cant_accept_a_job_without_its_parts() -> void:
+	var run := RunState.new(balance, 5, [], [], [], "digital")
+	run.money = 100
+	var job := run.board[0]
+	job.reference_parts = PackedStringArray(["xnor"])
+	_inventory(run, ["and", "or"])
+	assert_false(run.can_accept(0))
+	assert_false(run.accept(0))
+	assert_eq(run.phase, RunState.Phase.BOARD)
+	var k := run.shop_parts.find_custom(func(d: PartDef) -> bool: return d.id == "xnor")
+	assert_true(run.buy_part(k))
+	assert_true(run.can_accept(0), "bought: owned at once")
+	assert_true(run.accept(0))
+
+
+## User decision: the job's button buys the parts it lacks, then accepts it.
+func test_take_job_buys_missing_parts_then_accepts() -> void:
+	var run := RunState.new(balance, 5, [], [], [], "digital")
+	_inventory(run, ["and"])
+	var job := run.board[0]
+	job.reference_parts = PackedStringArray(["xnor", "xnor", "and"])
+	var xnor := run.shop_parts[run.shop_parts.find_custom(func(d: PartDef) -> bool: return d.id == "xnor")]
+	assert_eq(run.missing_parts_cost(job), 2 * xnor.price)
+	run.money = job.get_fee(balance) + 2 * xnor.price
+	assert_false(run.can_accept(0), "the plain accept still needs the parts")
+	assert_true(run.can_take(0))
+	assert_true(run.take_job(0))
+	assert_eq(run.phase, RunState.Phase.JOB)
+	assert_eq(run.money, 0, "paid the parts and the fee")
+	assert_eq(run.deck.count("xnor"), 2)
+
+
+func test_take_job_buys_nothing_when_short_of_money() -> void:
+	var run := RunState.new(balance, 5, [], [], [], "digital")
+	_inventory(run, ["and"])
+	var job := run.board[0]
+	job.reference_parts = PackedStringArray(["xnor", "xnor"])
+	var xnor := run.shop_parts[run.shop_parts.find_custom(func(d: PartDef) -> bool: return d.id == "xnor")]
+	run.money = job.get_fee(balance) + 2 * xnor.price - 1
+	assert_false(run.can_take(0))
+	assert_false(run.take_job(0))
+	assert_eq(run.deck.count("xnor"), 0, "no half-bought parts")
+	assert_eq(run.phase, RunState.Phase.BOARD)
+
+
+## The parts shop highlights what board jobs still need: the most any one job needs.
+func test_board_needs_lists_parts_to_unlock_jobs() -> void:
+	var run := RunState.new(balance, 5, [], [], [], "digital")
+	_inventory(run, ["and"])
+	run.board[0].reference_parts = PackedStringArray(["xnor", "and"])
+	run.board[1].reference_parts = PackedStringArray(["xnor", "xnor"])
+	run.board[2].reference_parts = PackedStringArray(["and"])
+	var needs := run.board_needs()
+	assert_eq(needs.keys(), ["xnor"], "the AND is owned")
+	assert_eq(needs["xnor"]["count"], 2)
+	assert_eq((needs["xnor"]["jobs"] as Array).size(), 2)
+	run.money = 100
+	var k := run.shop_parts.find_custom(func(d: PartDef) -> bool: return d.id == "xnor")
+	run.buy_part(k)
+	assert_eq(run.board_needs()["xnor"]["count"], 1, "one bought, one to go")
+	run.buy_part(k)
+	assert_true(run.board_needs().is_empty())
+
+
+## Broke counts the parts too: enough for a fee but not for the parts it needs.
+func test_broke_when_no_job_and_its_parts_are_affordable() -> void:
+	var run := RunState.new(balance, 5, [], [], [], "digital")
+	_inventory(run, [])
+	for job: JobDef in run.board:
+		job.reference_parts = PackedStringArray(["xnor"])
+	var xnor := run.shop_parts[run.shop_parts.find_custom(func(d: PartDef) -> bool: return d.id == "xnor")]
+	var fee := run.board[0].get_fee(balance)
+	assert_eq(run.cost_to_take(run.board[0]), fee + xnor.price)
+	# Enough for the job and its part: still playing.
+	run.money = fee + xnor.price
+	run.board_rerolled = true
+	run._check_broke()
+	assert_eq(run.phase, RunState.Phase.BOARD)
+	# The fee alone is not enough.
+	run.money = fee + xnor.price - 1
+	run._check_broke()
+	assert_eq(run.phase, RunState.Phase.LOST)
+	assert_eq(run.lose_reason, "broke")
 
 
 # --- Gadget rarity odds -----------------------------------------------------------
@@ -463,13 +614,18 @@ func test_parts_can_be_bought_from_the_job_board() -> void:
 
 
 func test_buying_what_a_job_needs_covers_it() -> void:
-	# Find a board job the starting hand is short for, then buy exactly what it NEEDS.
+	# Take a board job's part out of the inventory, then buy exactly what it NEEDS.
 	for seed in range(1, 40):
-		var run := RunState.new(balance, seed, [], [], [], "timing")
+		var run := RunState.new(balance, seed, [], [], [], "analog")
 		for job: JobDef in run.board:
-			var missing := run.missing_parts(job)
-			if missing.is_empty():
+			if job.reference_parts.is_empty():
 				continue
+			var gone := job.reference_parts[0]
+			for pile: Array[String] in [run.deck.hand, run.deck.draw_pile, run.deck.discard_pile]:
+				while pile.has(gone):
+					pile.erase(gone)
+			var missing := run.missing_parts(job)
+			assert_false(missing.is_empty())
 			run.money = 100
 			var hand := run.deck.hand.size()
 			for id: String in missing:

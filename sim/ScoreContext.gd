@@ -12,6 +12,8 @@ var accuracy: float = 0.0
 ## 1 = first test of this job.
 var test_number: int = 1
 var crossings: int = 0
+## Embedded: tokens in the microcontrollers' sketches (-1 = no chip on the canvas).
+var code_tokens: int = -1
 
 ## Placed parts that score (no fixed parts, no ground/rail labels).
 var scored_parts: Array[PlacedPart] = []

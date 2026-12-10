@@ -10,17 +10,12 @@ extends JobGenerator
 ## The minimal build is stored on the job (meta "analog_reference") for the tests.
 ##
 ## Families with a transistor, op-amp or Zener drive a "SIG" signal source through two
-## levels and check the circuit at each (spec "signal", checks with "level"). They
-## are only dealt if the player owns that part (`owned_parts`, set from the deck).
+## levels and check the circuit at each (spec "signal", checks with "level").
 
 const MAX_NET := 3
 const LED_ID := "led"
 const FAMILIES := ["led", "divider", "two_leds", "ladder", "led_divider", "led_switch", "amplifier",
 	"comparator", "zener_ref", "zener_led", "heater", "power_buffer", "power_amp"]
-## Parts a family's minimal build needs beyond resistors (dealt only if all owned).
-const FAMILY_PARTS := {"led_switch": ["npn"], "amplifier": ["opamp"], "comparator": ["opamp"],
-	"zener_ref": ["zener"], "zener_led": ["zener"], "power_buffer": ["opamp", "npn"],
-	"power_amp": ["opamp", "npn"]}
 const SIGNAL_LABEL := "SIG"
 ## The fixed resistor power jobs deliver into (spec "power" checks read it).
 const LOAD_LABEL := "LOAD"
@@ -45,7 +40,7 @@ func _init(p_balance: BalanceDef, p_rng: RandomNumberGenerator, p_flavor: JobFla
 	_build_networks()
 
 
-func generate(tier: int, boss: bool) -> JobDef:
+func _generate_any(tier: int, boss: bool) -> JobDef:
 	var families := tier_families(tier)
 	for allow_repeat: bool in [false, true]:
 		for attempt in 200:
@@ -55,18 +50,15 @@ func generate(tier: int, boss: bool) -> JobDef:
 			var job := _try_family(family, tier, boss, want, allow_repeat)
 			if job != null:
 				return job
-	push_error("AnalogJobGenerator: no job found for tier %d" % tier)
 	return null
 
 
-## The tier's families (balance.analog_families) whose parts the player owns.
+## The tier's families (balance.analog_families). User decision: not filtered by the
+## player's inventory (parts a job needs can be bought).
 func tier_families(tier: int) -> Array[String]:
 	var out: Array[String] = []
 	for f: String in balance.analog_families[clampi(tier - 1, 0, balance.analog_families.size() - 1)].split(","):
-		var family := f.strip_edges()
-		var need: Array = FAMILY_PARTS.get(family, [])
-		if owned_parts.is_empty() or need.all(func(id: String) -> bool: return owned_parts.has(id)):
-			out.append(family)
+		out.append(f.strip_edges())
 	return out
 
 
@@ -113,8 +105,12 @@ func _try_family(family: String, tier: int, boss: bool, want: int, allow_repeat:
 	var key := "%s|%s|%s" % [family, v, plan["key"]]
 	if _used.has(key) and not allow_repeat:
 		return null
+	plan["family"] = family
+	var job := _make_analog_job(tier, boss, v, plan)
+	if not _in_window(job):
+		return null
 	_used[key] = true
-	return _make_analog_job(tier, boss, v, plan)
+	return job
 
 
 # --- Families ----------------------------------------------------------------------
@@ -158,10 +154,14 @@ func _plan_led(v: float, tier: int, label: String) -> Dictionary:
 ## can't feed both: each needs its own network.
 func _plan_two_leds(v: float, tier: int) -> Dictionary:
 	var a := _plan_led(v, tier, "LED1")
-	var b := _plan_led(v, tier, "LED2")
-	if a.is_empty() or b.is_empty() or not (float(a["hi"]) < float(b["lo"]) or float(b["hi"]) < float(a["lo"])):
+	if a.is_empty():
 		return {}
-	return _combine(a, b)
+	# Wide windows (tier 1) rarely miss each other: draw LED2's a few times.
+	for attempt in 8:
+		var b := _plan_led(v, tier, "LED2")
+		if not b.is_empty() and (float(a["hi"]) < float(b["lo"]) or float(b["hi"]) < float(a["lo"])):
+			return _combine(a, b)
+	return {}
 
 
 static func _combine(a: Dictionary, b: Dictionary) -> Dictionary:
@@ -420,12 +420,19 @@ static func _find_divider(lo: float, hi: float) -> Dictionary:
 # --- Job ---------------------------------------------------------------------------
 
 func _make_analog_job(tier: int, boss: bool, v: float, plan: Dictionary) -> JobDef:
-	var job := _new_job(tier, boss, flavor.analog_templates if not flavor.analog_templates.is_empty() else flavor.templates)
+	var job := _new_job(tier, boss, flavor.analog_templates if not flavor.analog_templates.is_empty() else flavor.templates,
+		str(plan.get("family", "")))
 	job.spec_type = "analog"
 	job.spec = {"supply": v, "checks": plan["checks"]}
 	job.base_chips = balance.gen_value(balance.analog_base_chips, tier)
 	job.base_mult = balance.gen_value(balance.analog_base_mult, tier)
 	var fixed: Array[Dictionary] = [{"part": "battery", "pos": BATTERY_POS, "label": "%dV" % roundi(v), "value": v}]
+	if plan.get("mains", false):
+		# Power supplies: mains instead of the battery; "supply" only scales the scope.
+		var hz := PartLibrary.get_def("mains").frequency
+		job.spec["mains"] = {"volts": balance.mains_volts, "hz": hz}
+		job.spec["supply"] = float(plan["scale"])
+		fixed = [{"part": "mains", "pos": BATTERY_POS, "label": "MAINS", "value": balance.mains_volts}]
 	var levels: Array = plan.get("signal", [])
 	if not levels.is_empty():
 		job.spec["signal"] = {"label": SIGNAL_LABEL, "levels": levels}
@@ -456,6 +463,16 @@ func _make_analog_job(tier: int, boss: bool, v: float, plan: Dictionary) -> JobD
 ## Solves the job's stored minimal build and returns SpecChecker.check_analog
 ## readings (one solve per signal level, like SpecChecker.analog_readings).
 static func reference_readings(job: JobDef) -> Dictionary:
+	# Hybrid jobs: one solve per input row; input labelled L sits on node "in:L".
+	var rows := SpecChecker.input_rows(job.spec)
+	if not rows.is_empty():
+		var row_states: Array = []
+		for row: Dictionary in rows:
+			var inputs: Dictionary = {}
+			for label: String in row:
+				inputs["in:" + label] = row[label]
+			row_states.append(_reference_readings_at(job, 0.0, inputs))
+		return SpecChecker.combine_states(row_states)
 	var sig: Dictionary = job.spec.get("signal", {})
 	var levels: Array = sig.get("levels", [])
 	if levels.is_empty():
@@ -466,7 +483,8 @@ static func reference_readings(job: JobDef) -> Dictionary:
 	return SpecChecker.combine_states(states)
 
 
-static func _reference_readings_at(job: JobDef, signal_volts: float) -> Dictionary:
+## `inputs`: extra signal sources, node name -> volts (hybrid jobs' A, B, SIG).
+static func _reference_readings_at(job: JobDef, signal_volts: float, inputs: Dictionary = {}) -> Dictionary:
 	var build: Array = job.get_meta("analog_reference", [])
 	var circuit := AnalogSolver.Circuit.new()
 	var nodes := {"0": -1}
@@ -486,8 +504,20 @@ static func _reference_readings_at(job: JobDef, signal_volts: float) -> Dictiona
 	if job.spec.has("signal"):
 		circuit.add("source", node.call("s"), -1, signal_volts, PartLibrary.get_def("signal"), next_id)
 		next_id += 1
+	for name: String in inputs:
+		circuit.add("source", node.call(name), -1, float(inputs[name]), PartLibrary.get_def("signal"), next_id)
+		next_id += 1
 	for b: Array in build:
 		match b[0]:
+			"gate":
+				# ["gate", op, input nodes..., output node]
+				var gate_pins := PackedInt32Array()
+				for k in range(2, b.size()):
+					gate_pins.append(node.call(b[k]))
+				var gate := circuit.add(str(b[1]), gate_pins[0], gate_pins[gate_pins.size() - 1], 0.0,
+					PartLibrary.get_def(str(b[1])), next_id)
+				gate.pins = gate_pins
+				next_id += 1
 			"r":
 				next_id = _add_recipe(circuit, res_def, b[3], node.call(b[1]), node.call(b[2]), next_id)
 			"led":
@@ -503,6 +533,15 @@ static func _reference_readings_at(job: JobDef, signal_volts: float) -> Dictiona
 			"load":
 				loads[b[4]] = [next_id, float(b[3])]
 				circuit.add("resistor", node.call(b[1]), node.call(b[2]), float(b[3]), res_def, next_id)
+				next_id += 1
+			"mcu":
+				# ["mcu", sketch, P0 node .. P5 node]
+				var mcu_pins := PackedInt32Array()
+				for k in range(2, b.size()):
+					mcu_pins.append(node.call(b[k]))
+				var mcu := circuit.add("mcu", mcu_pins[0], mcu_pins[1], 0.0, PartLibrary.get_def("mcu"), next_id)
+				mcu.pins = mcu_pins
+				AnalogSolver.attach_chip(mcu, str(b[1]))
 				next_id += 1
 			"probe":
 				probes[b[3]] = node.call(b[1])

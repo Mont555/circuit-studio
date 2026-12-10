@@ -10,7 +10,7 @@ display_name = "Grandpa's Resistor Tin"
 rarity = "uncommon"
 price = 6
 description = "Used resistors go back into your hand"
-modes = PackedStringArray("analog", "timing")
+modes = PackedStringArray("analog", "hybrid", "embedded")
 params = {
 "part": "resistor"
 }

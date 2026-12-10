@@ -72,10 +72,20 @@ func _draw_strip(full: Rect2, c: Dictionary, res: Dictionary) -> void:
 	var wave: PackedFloat64Array = waves[0] if not waves.is_empty() else PackedFloat64Array()
 	var dt := float(res.get("dt", 0.0))
 	var span := wave.size() * dt
-	if c["kind"] == "delay" and span > 0.0:
-		var x0 := r.position.x + r.size.x * clampf(float(c["t_min"]) / span, 0.0, 1.0)
-		var x1 := r.position.x + r.size.x * clampf(float(c["t_max"]) / span, 0.0, 1.0)
+	if (c["kind"] == "delay" or c["kind"] == "coil") and span > 0.0:
+		# Delay: the wanted window. Coil: while the SIG pulse is on.
+		var t0 := float(c["t_min"] if c["kind"] == "delay" else c["t_on"])
+		var t1 := float(c["t_max"] if c["kind"] == "delay" else c["t_off"])
+		var x0 := r.position.x + r.size.x * clampf(t0 / span, 0.0, 1.0)
+		var x1 := r.position.x + r.size.x * clampf(t1 / span, 0.0, 1.0)
 		draw_rect(Rect2(x0, r.position.y, x1 - x0, r.size.y), WINDOW)
+	if c["kind"] == "state" and span > 0.0:
+		# The phases the LED must be lit in.
+		for ph: Array in c["phases"]:
+			if ph[2]:
+				var x0 := r.position.x + r.size.x * clampf(float(ph[0]) / span, 0.0, 1.0)
+				var x1 := r.position.x + r.size.x * clampf(float(ph[1]) / span, 0.0, 1.0)
+				draw_rect(Rect2(x0, r.position.y, x1 - x0, r.size.y), WINDOW)
 	if wave.size() >= 2:
 		var thr := float(res.get("threshold", 0.0))
 		# Several traces (an order check): one lane each, top to bottom, no threshold line.
@@ -114,8 +124,18 @@ static func _reading(c: Dictionary, res: Dictionary) -> String:
 		if c.has("duty_min"):
 			t += "  " + Units.percent(float(res.get("duty", 0.0)))
 		return t
+	if c["kind"] == "state":
+		return "OK" if res.get("ok", false) else "WRONG"
 	if c["kind"] == "order":
 		return "OK" if res.get("ok", false) else "WRONG"
+	if c["kind"] == "dc":
+		return "%s  ~%s" % [Units.volts(float(res.get("value", 0.0))), Units.volts(float(res.get("ripple", 0.0)))]
+	if c["kind"] == "coil":
+		if (res.get("wave", PackedFloat64Array()) as PackedFloat64Array).is_empty():
+			return "NO COIL"
+		if float(res.get("off", 0.0)) > float(c["off_max"]) + 1e-9:
+			return "STUCK ON"
+		return Units.milliamps(float(res.get("value", 0.0)))
 	var on := float(res.get("first_on", -1.0))
 	return "NEVER" if on < 0.0 else "AT " + Units.seconds(on)
 

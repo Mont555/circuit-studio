@@ -12,4 +12,4 @@ pin_offsets = Array[Vector2i]([Vector2i(0, 0), Vector2i(4, 0)])
 pin_names = PackedStringArray("1", "2")
 chips = 5
 price = 1
-values = PackedFloat64Array(100, 220, 330, 470, 1000, 2200, 4700, 10000)
+values = PackedFloat64Array(100, 220, 330, 470, 1000, 2200, 4700, 10000, 22000, 47000, 100000, 220000, 470000, 1000000)

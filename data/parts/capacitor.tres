@@ -6,7 +6,7 @@
 script = ExtResource("1_partdef")
 id = "capacitor"
 display_name = "Capacitor"
-category = "timing"
+category = "analog"
 sim_type = "capacitor"
 pin_offsets = Array[Vector2i]([Vector2i(0, 0), Vector2i(4, 0)])
 pin_names = PackedStringArray("1", "2")

@@ -1,13 +1,14 @@
 class_name Progress
 extends RefCounted
 ## Unlocks kept between runs (user://progress.cfg).
-## Analog mode unlocks by winning a Logic run, Timing by winning an Analog run (user
-## decisions). For testing, debug
+## Analog mode unlocks by winning a Digital run (user decision). For testing, debug
 ## builds (running from the editor) have every mode unlocked.
 
 const PATH := "user://progress.cfg"
 ## Mode -> the mode whose win unlocks it.
-const UNLOCKED_BY := {"analog": "logic", "timing": "analog"}
+const UNLOCKED_BY := {"analog": "digital", "hybrid": "analog", "embedded": "hybrid"}
+## Old mode ids still counted as wins of the new one (Digital was called Logic).
+const LEGACY_IDS := {"digital": ["logic"]}
 
 ## Tests set this to check the real rules; null = OS.is_debug_build().
 static var debug_override: Variant = null
@@ -30,7 +31,10 @@ static func has_won(mode: String) -> bool:
 	var cfg := ConfigFile.new()
 	if cfg.load(_path) != OK:
 		return false
-	return bool(cfg.get_value("wins", mode, false))
+	for id: String in [mode] + (LEGACY_IDS.get(mode, []) as Array):
+		if bool(cfg.get_value("wins", id, false)):
+			return true
+	return false
 
 
 ## Records a won run. Returns the modes this newly unlocked.

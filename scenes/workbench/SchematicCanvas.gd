@@ -24,6 +24,9 @@ var tool: EditorTool
 var analog: AnalogSolver.Result
 ## LEDs shown burnt out after a test (part id -> true), until the next edit.
 var burnt_ids: Dictionary = {}
+## What display parts (7-segment, bar graph) show: bit i lights pin i. The Workbench
+## steps it through the truth table's rows (set_display).
+var display_mask: int = 0
 ## LED current that shows full brightness.
 const LED_FULL_AMPS := 0.015
 
@@ -106,6 +109,8 @@ func _sync_parts(preview: Dictionary) -> void:
 			if analog != null and analog.solved:
 				glow = clampf(analog.current_of(part.id) / LED_FULL_AMPS, 0.0, 1.5)
 			view.set_light(glow, burnt_ids.has(part.id))
+		elif part.def.sim_type == "display":
+			view.set_segments(display_mask)
 		# Keep draw order = schematic order.
 		_parts_root.move_child(view, -1)
 	for id: int in _views.keys():
@@ -130,6 +135,14 @@ func show_frame(res: AnalogSolver.Result) -> void:
 	_overlay.queue_redraw()
 
 
+## Relights the display parts only (the row playback; cheaper than refresh()).
+func set_display(mask: int) -> void:
+	display_mask = mask
+	for part: PlacedPart in editor.schematic.parts:
+		if part.def.sim_type == "display" and _views.has(part.id):
+			(_views[part.id] as PartView).set_segments(mask)
+
+
 ## Analog read-out for the canvas (null clears it).
 func set_analog(res: AnalogSolver.Result) -> void:
 	analog = res
@@ -142,6 +155,20 @@ func burst(at: Vector2i, kind: String) -> void:
 	b.kind = kind
 	b.position = to_px(at)
 	_fx_root.add_child(b)
+
+
+## Plays a part burning out (PartView.burn) on a stand-in copy, with the pop's
+## flash and sparks as it blows and, if `destroyed`, ash falling as it crumbles.
+## The part itself may already be gone from the schematic.
+func burn_part(part: PlacedPart, destroyed: bool) -> void:
+	var ghost := PartView.new()
+	_parts_root.add_child(ghost)
+	ghost.setup(part)
+	ghost.burn(destroyed)
+	var at := part.get_bounds().get_center()
+	get_tree().create_timer(PartView.BURN_POP).timeout.connect(func() -> void: burst(at, "pop"))
+	if destroyed:
+		get_tree().create_timer(PartView.BURN_CHAR).timeout.connect(func() -> void: burst(at, "ash"))
 
 
 ## Runs current dots along every wire for `seconds` (a passing test).
@@ -300,7 +327,8 @@ class _FloatText:
 
 class _Burst:
 	extends Node2D
-	## "short": sparks + smoke; "pop": LED burnout flash + smoke puff.
+	## "short": sparks + smoke; "pop": burnout flash + smoke puff; "ash": a burnt
+	## part crumbling (dark flakes falling, a thin smoke trail).
 	var kind := "short"
 	var _t := 0.0
 	var _sparks: Array = []  # [direction, speed]
@@ -308,7 +336,7 @@ class _Burst:
 
 	func _ready() -> void:
 		var rng := RandomNumberGenerator.new()  # cosmetic only, not run randomness
-		for i in 14 if kind == "short" else 8:
+		for i in 14 if kind == "short" else (12 if kind == "ash" else 8):
 			var a := rng.randf_range(0.0, TAU)
 			_sparks.append([Vector2(cos(a), sin(a)), rng.randf_range(40.0, 110.0)])
 
@@ -320,6 +348,15 @@ class _Burst:
 
 	func _draw() -> void:
 		var k := _t / LIFE
+		if kind == "ash":
+			for s: Array in _sparks:
+				var dir: Vector2 = s[0]
+				var p := Vector2(dir.x * 14.0 * k, absf(dir.y) * 6.0 + 60.0 * k * k)
+				var r := 1.5 + 1.5 * absf(dir.y)
+				draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), Color(0.12, 0.1, 0.09, 1.0 - k))
+				draw_rect(Rect2(p - Vector2(r, r) * 0.5, Vector2(r, r)), Color(1.0, 0.45, 0.1, maxf(0.0, 0.8 - 2.0 * k)))
+			draw_circle(Vector2(0, -18.0 * k), 5.0 + 8.0 * k, Color(0.3, 0.3, 0.32, 0.35 * (1.0 - k)))
+			return
 		# Flash.
 		if _t < 0.15:
 			var f := 1.0 - _t / 0.15

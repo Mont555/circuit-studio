@@ -108,3 +108,26 @@ func count(id: String) -> int:
 ## The hand may then hold more than the hand size until parts are used.
 func add_to_hand(id: String) -> void:
 	hand.append(id)
+
+
+## Destroys one `id` card for good (a part burnt out on a test): from the hand if
+## there, else from the piles. False if the player owns none.
+func destroy(id: String) -> bool:
+	for pile: Array[String] in [hand, draw_pile, discard_pile]:
+		var i := pile.find(id)
+		if i >= 0:
+			pile.remove_at(i)
+			return true
+	return false
+
+
+## Brings one `id` card from the draw pile (else the discard pile) into the hand: a
+## spare for a destroyed part. False if neither pile holds one.
+func pull_to_hand(id: String) -> bool:
+	for pile: Array[String] in [draw_pile, discard_pile]:
+		var i := pile.find(id)
+		if i >= 0:
+			pile.remove_at(i)
+			hand.append(id)
+			return true
+	return false

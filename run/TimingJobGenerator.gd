@@ -1,9 +1,12 @@
 class_name TimingJobGenerator
 extends AnalogJobGenerator
-## Random jobs for Timing mode (spec_type "waveform", checked over time by
-## TransientSolver): RC delays, 555 blinkers, delayed LEDs and alternating lights, and
-## from tier 2 digital timing: a D flip-flop halving a 555's rate (two_speed) and a
-## counter chasing four LEDs (chaser).
+## Analog mode's generator (user decision: everything analog in one mode): the
+## steady-state families of AnalogJobGenerator (balance.analog_families) and timed
+## jobs (spec_type "waveform", checked over time by TransientSolver;
+## balance.timing_families) on one board: RC delays, 555 blinkers, delayed LEDs and
+## alternating lights. Also digital timing, a D flip-flop halving a 555's rate
+## (two_speed) and a counter chasing four LEDs (chaser), which no mode deals until
+## Hybrid.
 ## Like the analog generator, difficulty is the fewest parts the spec needs, found by
 ## search over the resistor kit's series/parallel networks (AnalogJobGenerator) and
 ## every capacitor in the kit. The minimal build is stored on the job (meta
@@ -12,49 +15,114 @@ extends AnalogJobGenerator
 ## The searches aim at a slightly narrower window than the spec (WINDOW_MARGIN), so
 ## the reference build passes despite the simulation's small time-step error.
 
-const TIMING_FAMILIES := ["rc_delay", "blinker", "led_delay", "alternate", "two_speed", "chaser"]
-## Parts a family's minimal build needs beyond resistors (dealt only if all owned).
-const TIMING_PARTS := {"rc_delay": ["capacitor"], "blinker": ["timer555", "capacitor"],
-	"led_delay": ["timer555", "capacitor"], "alternate": ["timer555", "capacitor"],
-	"two_speed": ["timer555", "capacitor", "dff"], "chaser": ["timer555", "capacitor", "counter"]}
+const TIMING_FAMILIES := ["rc_delay", "blinker", "led_delay", "alternate", "two_speed", "chaser", "coil",
+	"psu", "psu_zener"]
+## Timed families without a 555, sized like the steady jobs (analog_parts_*).
+const SMALL_FAMILIES := ["coil"]
+## Power supplies: any size, the tier's difficulty window alone decides (their
+## builds are few parts, but heavy ones).
+const FREE_SIZE_FAMILIES := ["psu", "psu_zener"]
+## The most smoothing capacitors a power supply's minimal build uses (in parallel).
+const PSU_MAX_CAPS := 2
 const WINDOW_MARGIN := 0.7
 ## Smallest R1 in an astable (ohms).
 const MIN_R1 := 1000.0
 const TIMER_ID := "timer555"
+## Where a clocked job's fixed 555 sits: between the battery and the LEDs.
+const TIMER_POS := Vector2i(5, 5)
 const CAP_ID := "capacitor"
 const DFF_ID := "dff"
 const COUNTER_ID := "counter"
+const COIL_ID := "inductor"
 ## The chaser's LEDs, in the order they light.
 const CHASE_LEDS := ["LED1", "LED2", "LED3", "LED4"]
+
+
+## Deal the steady jobs too (Analog: the steady analog families; Digital: truth
+## tables); false = timed jobs only.
+var with_steady := true
+## "analog": timed families from balance.timing_families (RC delay, coil, power
+## supplies). "digital" (user decision: the 555 is Digital's): from
+## balance.digital_timing_families (555, flip-flop, counter jobs), dealt as a
+## digital_timed_share of the board beside truth tables.
+var timed_mode := "analog"
 
 
 func _init(p_balance: BalanceDef, p_rng: RandomNumberGenerator, p_flavor: JobFlavorDef = null) -> void:
 	super(p_balance, p_rng, p_flavor)
 
 
-func generate(tier: int, boss: bool) -> JobDef:
-	var families := tier_families(tier)
+func _generate_any(tier: int, boss: bool) -> JobDef:
+	var families: Array[String] = tier_families(tier)
+	if timed_mode == "digital":
+		# Sequence jobs (clocked logic, a CLK terminal): balance.sequence_share.
+		if with_steady and rng.randf() < balance.gen_chance(balance.sequence_share, tier):
+			var seq := _generate_sequence(tier, boss)
+			if seq != null:
+				return seq
+		# Display jobs (7-segment, bar graph): balance.display_share of the board.
+		if with_steady and rng.randf() < balance.gen_chance(balance.display_share, tier):
+			var shown := _generate_display(tier, boss)
+			if shown != null:
+				return shown
+		if with_steady and (families.is_empty() or rng.randf() >= balance.digital_timed_share):
+			return _generate_truth_table(tier, boss)
+		var timed := _generate_timed(families, tier, boss)
+		return timed if timed != null or not with_steady else _generate_truth_table(tier, boss)
+	if with_steady:
+		families.append_array(super.tier_families(tier))
+	if families.is_empty():
+		return null
 	for allow_repeat: bool in [false, true]:
 		for attempt in 200:
-			var want := balance.gen_value(balance.timing_boss_parts, tier) if boss else rng.randi_range(
-				balance.gen_value(balance.timing_parts_min, tier), balance.gen_value(balance.timing_parts_max, tier))
 			var family: String = families[rng.randi_range(0, families.size() - 1)]
-			var job := _try_timing(family, tier, boss, want, allow_repeat)
+			var job: JobDef
+			if FREE_SIZE_FAMILIES.has(family):
+				job = _try_timing(family, tier, boss, -1, allow_repeat)
+			elif TIMING_FAMILIES.has(family) and not SMALL_FAMILIES.has(family):
+				var want := balance.gen_value(balance.timing_boss_parts, tier) if boss else rng.randi_range(
+					balance.gen_value(balance.timing_parts_min, tier), balance.gen_value(balance.timing_parts_max, tier))
+				job = _try_timing(family, tier, boss, want, allow_repeat)
+			elif SMALL_FAMILIES.has(family):
+				# No 555: sized like the steady jobs (the tier's level window still applies).
+				var want := balance.gen_value(balance.analog_boss_parts, tier) if boss else rng.randi_range(
+					balance.gen_value(balance.analog_parts_min, tier), balance.gen_value(balance.analog_parts_max, tier))
+				job = _try_timing(family, tier, boss, want, allow_repeat)
+			else:
+				var want := balance.gen_value(balance.analog_boss_parts, tier) if boss else rng.randi_range(
+					balance.gen_value(balance.analog_parts_min, tier), balance.gen_value(balance.analog_parts_max, tier))
+				job = _try_family(family, tier, boss, want, allow_repeat)
 			if job != null:
 				return job
-	push_error("TimingJobGenerator: no job found for tier %d" % tier)
 	return null
 
 
-## The tier's families (balance.timing_families) whose parts the player owns.
+## A timed job from `families`, or null.
+func _generate_timed(families: Array[String], tier: int, boss: bool) -> JobDef:
+	if families.is_empty():
+		return null
+	for allow_repeat: bool in [false, true]:
+		for attempt in 200:
+			var family: String = families[rng.randi_range(0, families.size() - 1)]
+			var want := -1
+			if not FREE_SIZE_FAMILIES.has(family):
+				var small := SMALL_FAMILIES.has(family)
+				want = balance.gen_value(balance.analog_boss_parts if small else balance.timing_boss_parts, tier) if boss \
+					else rng.randi_range(balance.gen_value(balance.analog_parts_min if small else balance.timing_parts_min, tier),
+						balance.gen_value(balance.analog_parts_max if small else balance.timing_parts_max, tier))
+			var job := _try_timing(family, tier, boss, want, allow_repeat)
+			if job != null:
+				return job
+	return null
+
+
+## The tier's timed families (balance.timing_families, or digital_timing_families
+## in Digital), whatever the player owns (user decision).
 func tier_families(tier: int) -> Array[String]:
 	var out: Array[String] = []
-	var table := balance.timing_families
+	var table := balance.digital_timing_families if timed_mode == "digital" else balance.timing_families
 	for f: String in table[clampi(tier - 1, 0, table.size() - 1)].split(","):
-		var family := f.strip_edges()
-		var need: Array = TIMING_PARTS.get(family, [])
-		if owned_parts.is_empty() or need.all(func(id: String) -> bool: return owned_parts.has(id)):
-			out.append(family)
+		out.append(f.strip_edges())
 	return out
 
 
@@ -75,13 +143,23 @@ func _try_timing(family: String, tier: int, boss: bool, want: int, allow_repeat:
 			plan = _plan_two_speed(v, tier)
 		"chaser":
 			plan = _plan_chaser(v, tier)
-	if plan.is_empty() or int(plan["parts"]) != want:
+		"coil":
+			plan = _plan_coil(v, tier)
+		"psu":
+			plan = _plan_psu(tier)
+		"psu_zener":
+			plan = _plan_psu_zener(tier)
+	if plan.is_empty() or (want >= 0 and int(plan["parts"]) != want):
 		return null
 	var key := "%s|%s|%s" % [family, v, plan["key"]]
 	if _used.has(key) and not allow_repeat:
 		return null
+	plan["family"] = family
+	var job := _make_timing_job(tier, boss, v, plan)
+	if not _in_window(job):
+		return null
 	_used[key] = true
-	return _make_timing_job(tier, boss, v, plan)
+	return job
 
 
 # --- Families ----------------------------------------------------------------------
@@ -89,6 +167,11 @@ func _try_timing(family: String, tier: int, boss: bool, want: int, allow_repeat:
 # entries: ["cap", a, b, farads], ["555", dis, thr, trg, vcc, gnd, out],
 # ["dff", d, clk, q, qn], ["counter", clk, q0, q1, q2, q3]. Optional "fastest": the
 # highest rate (Hz) any trace switches at, so the time step is fine enough for it.
+# Coil and power supply entries: ["coil", a, b, henries], ["diode", a, k],
+# ["npn", b, c, e], ["xfmr", p1, p2, s1, s2, secondary volts], ["zener", a, k, volts],
+# ["load", a, b, ohms, label]; node "s" is SIG, "L" the mains line. Optional "dt"
+# (fixed time step), "mains" (true: mains instead of the battery) with "scale".
+# Power supply families: _plan_psu, _plan_psu_zener (and their "dc" checks).
 
 ## A random target in [lo, hi] and its window for `tier`: {"lo", "hi", "target"}.
 func _window(lo: float, hi: float, snap: float, tier: int) -> Dictionary:
@@ -311,6 +394,233 @@ func _plan_chaser(v: float, tier: int) -> Dictionary:
 		"fastest": w["hi"], "key": "c%.1f" % w["target"]}
 
 
+## Flyback coil (user decision: what inductors are for): a relay coil switched from
+## SIG. While the SIG pulse is on the coil must draw a current window, after it the
+## coil must let go, and nothing may burn. SIG is too weak to drive the coil (its
+## internal resistance), so an NPN switches it; switching a coil off spikes the
+## transistor past its max_voltage (TransientSolver's kick look) unless a flyback
+## diode across the coil carries the current on. Minimal build: + -> resistors ->
+## coil -> collector, the diode across the coil (anode at the collector), B on SIG,
+## E to ground. The coil's value hardly matters (it only sets a ms-quick rise).
+func _plan_coil(v: float, tier: int) -> Dictionary:
+	var npn := PartLibrary.get_def("npn")
+	var sig := PartLibrary.get_def("signal")
+	var coil := PartLibrary.get_def(COIL_ID)
+	var high := balance.analog_signal_high
+	var width := balance.gen_float(balance.coil_window_ma, tier) / 1000.0
+	var center := snappedf(rng.randf_range(balance.coil_ma_min / 1000.0 + width / 2.0,
+		balance.coil_ma_max / 1000.0 - width / 2.0), 0.0005)
+	var lo := center - width / 2.0
+	var hi := center + width / 2.0
+	# SIG straight into the base must saturate the transistor at the top of the window.
+	var ib := (high - npn.forward_voltage) / (sig.series_resistance + npn.series_resistance)
+	if npn.gain * ib < hi:
+		return {}
+	# Saturated: I = (V - Vsat) / (R + winding + Rsat). Without a resistor it must
+	# draw too much, so the resistor network is needed.
+	var head := v - npn.saturation_voltage
+	var extra := coil.series_resistance + AnalogSolver.SAT_RESISTANCE
+	if head / extra <= hi:
+		return {}
+	var r := _find_range(head / hi - extra, head / lo - extra)
+	if r.is_empty():
+		return {}
+	var henries: float = coil.values[rng.randi_range(0, coil.values.size() - 1)]
+	var t_on := balance.coil_pulse_on
+	var t_off := snappedf(t_on + rng.randf_range(balance.coil_hold_min, balance.coil_hold_max), 0.1)
+	return {"parts": int(r["k"]) + 3, "active": ["npn", COIL_ID, "diode"], "signal": [0.0, high],
+		"pulse": [t_on, t_off], "leds": [], "probes": [],
+		"build": [["r", "+", "a", r["recipe"]], ["coil", "a", "c", henries], ["diode", "c", "a"], ["npn", "s", "c", "0"]],
+		"checks": [{"kind": "coil", "min": lo, "max": hi, "off_max": balance.analog_off_ma / 1000.0,
+			"t_on": t_on, "t_off": t_off}],
+		"duration": t_off + balance.coil_tail, "key": "coil%.4f/%.1f" % [center, t_off]}
+
+
+## Power supply (user decision: with a transformer, on 50 Hz mains): the job's MAINS
+## feeds a transformer the player places; a diode rectifies its secondary and
+## capacitors in parallel smooth it into the fixed LOAD. OUT must average a voltage
+## and ripple less than a limit once settled. Minimal build: transformer (P1 on L,
+## P2 on N, S2 grounded), S1 -> diode -> OUT, `m` capacitors OUT -> ground. The
+## targets are read off the simulated minimal build; with m > 1 the job is only
+## dealt if m − 1 of the biggest capacitor can't pass.
+## TODO(design): a bridge rectifier halves the ripple but costs three more diodes
+## than a second capacitor does, so it is never the minimal build; it still passes.
+func _plan_psu(tier: int) -> Dictionary:
+	var xf := PartLibrary.get_def("transformer")
+	var cap := PartLibrary.get_def(CAP_ID)
+	var counts: Array[int] = []
+	for m in range(1, PSU_MAX_CAPS + 1):
+		if _level_fits(_effort_of(["transformer", "diode"]) + m):
+			counts.append(m)
+	if counts.is_empty():
+		return {}
+	var m := counts[rng.randi_range(0, counts.size() - 1)]
+	var vs: float = xf.values[rng.randi_range(0, xf.values.size() - 1)]
+	var load := float(balance.psu_loads[rng.randi_range(0, balance.psu_loads.size() - 1)])
+	var cmax: float = cap.values[cap.values.size() - 1]
+	var c: float = cmax if m > 1 else cap.values[rng.randi_range(0, cap.values.size() - 1)]
+	# Skip capacitors far too small before simulating: ripple ~ I / (f C).
+	var hz := PartLibrary.get_def("mains").frequency
+	if _psu_peak(vs) / load / (hz * c * m) > balance.psu_ripple_share * _psu_peak(vs):
+		return {}
+	var check := _psu_check(_psu_build(vs, m, c, load, {}), tier, 0.0)
+	if check.is_empty():
+		return {}
+	if m > 1 and _psu_passes(_psu_build(vs, m - 1, cmax, load, {}), check):
+		return {}
+	var active: Array[String] = ["transformer", "diode"]
+	for i in m:
+		active.append(CAP_ID)
+	return _psu_plan(_psu_build(vs, m, c, load, {}), check, active, vs, load, "psu%s/%d/%s/%d" % [vs, m, c, load])
+
+
+## Regulated power supply: as _plan_psu with one capacitor, then a series resistor
+## and a Zener (cathode on OUT) hold OUT at the Zener's voltage with far less ripple.
+## Only dealt if no plain supply (any transformer, PSU_MAX_CAPS of the biggest
+## capacitor) passes.
+func _plan_psu_zener(tier: int) -> Dictionary:
+	var xf := PartLibrary.get_def("transformer")
+	var cap := PartLibrary.get_def(CAP_ID)
+	var zd := PartLibrary.get_def("zener")
+	var vz: float = zd.values[rng.randi_range(0, zd.values.size() - 1)]
+	var load := float(balance.psu_loads[rng.randi_range(0, balance.psu_loads.size() - 1)])
+	var fits: Array[float] = []
+	for value: float in xf.values:
+		if _psu_peak(value) >= vz + 3.0:
+			fits.append(value)
+	if fits.is_empty():
+		return {}
+	var vs: float = fits[rng.randi_range(0, fits.size() - 1)]
+	var c: float = cap.values[rng.randi_range(0, cap.values.size() - 1)]
+	# The series resistor: the Zener's share of the current in its window, from the
+	# capacitor's rough level.
+	var drop := 0.9 * _psu_peak(vs) - vz
+	var il := vz / load
+	var r := _find_range(drop / (il + balance.psu_zener_ma_max / 1000.0), drop / (il + balance.psu_zener_ma_min / 1000.0))
+	if r.is_empty():
+		return {}
+	var active: Array[String] = ["transformer", "diode", CAP_ID, "zener"]
+	if not _level_fits(_effort_of(active) + int(r["k"])):
+		return {}
+	var reg := {"recipe": r["recipe"], "vz": vz}
+	var check := _psu_check(_psu_build(vs, 1, c, load, reg), tier, vz)
+	if check.is_empty():
+		return {}
+	var cmax: float = cap.values[cap.values.size() - 1]
+	for value: float in xf.values:
+		if absf(_psu_peak(value) - float(check["target"])) < float(check["tol"]) + 3.0:
+			if _psu_passes(_psu_build(value, PSU_MAX_CAPS, cmax, load, {}), check):
+				return {}
+	return _psu_plan(_psu_build(vs, 1, c, load, reg), check, active, vs, load,
+		"psuz%s/%s/%s/%d/%s" % [vs, vz, c, load, r["recipe"]])
+
+
+## A power supply build: transformer on the mains, S2 grounded, S1 -> diode -> "u",
+## `m` capacitors "u" -> ground; regulated (reg {"recipe", "vz"}): resistors "u" ->
+## "o" and a Zener "o" -> ground; else "u" is OUT. LOAD and the OUT probe on "o".
+static func _psu_build(vs: float, m: int, c: float, load: float, reg: Dictionary) -> Array:
+	var out := "o" if not reg.is_empty() else "u"
+	var build: Array = [["xfmr", "L", "0", "a", "0", vs], ["diode", "a", "u"]]
+	for i in m:
+		build.append(["cap", "u", "0", c])
+	if not reg.is_empty():
+		build.append(["r", "u", "o", reg["recipe"]])
+		build.append(["zener", "0", "o", float(reg["vz"])])
+	build.append(["load", out, "0", load, LOAD_LABEL])
+	build.append(["probe", out, "", "OUT"])
+	return build
+
+
+## The dc check the minimal build `build` sets: its settled average (snapped) as the
+## target and its ripple (with psu_ripple_margin) as the limit; {} if it burns
+## something, the ripple is too big a share of the average, or (vz > 0) the Zener
+## isn't holding OUT near vz.
+func _psu_check(build: Array, tier: int, vz: float) -> Dictionary:
+	var dm := _psu_measure(build)
+	if dm["burnt"]:
+		return {}
+	var avg := float(dm["value"])
+	if avg <= 0.5 or (vz > 0.0 and absf(avg - vz) > 0.4):
+		return {}
+	var ripple := maxf(ceilf(float(dm["ripple"]) * balance.psu_ripple_margin * 20.0) / 20.0, 0.05)
+	if ripple > balance.psu_ripple_share * avg:
+		return {}
+	return {"kind": "dc", "probe": "OUT", "target": snappedf(avg, 0.1), "tol": balance.gen_float(balance.psu_volt_tol, tier),
+		"ripple": ripple, "t_from": balance.psu_settle}
+
+
+func _psu_passes(build: Array, check: Dictionary) -> bool:
+	var dm := _psu_measure(build)
+	if dm["burnt"]:
+		return false
+	return absf(float(dm["value"]) - float(check["target"])) <= float(check["tol"]) + 1e-9 \
+		and float(dm["ripple"]) <= float(check["ripple"]) + 1e-9
+
+
+## Simulated power supply builds: "build|duration|dt|settle" -> {"value", "ripple",
+## "burnt"}. Shared by every generator (the same build always runs the same).
+static var _psu_cache: Dictionary = {}
+
+
+## A build's settled average and ripple at OUT (dc_measure), and whether it burns.
+func _psu_measure(build: Array) -> Dictionary:
+	var key := "%s|%s|%s|%s" % [var_to_str(build), balance.psu_duration, _psu_dt(), balance.psu_settle]
+	if _psu_cache.has(key):
+		return _psu_cache[key]
+	var rd := _psu_run(build)
+	var probe := {"kind": "dc", "probe": "OUT", "target": 0.0, "tol": INF, "ripple": INF, "t_from": balance.psu_settle}
+	var dm := SpecChecker.dc_measure(probe, (rd["probes"] as Dictionary).get("OUT", PackedFloat64Array()), _psu_dt())
+	var out := {"value": dm["value"], "ripple": dm["ripple"], "burnt": not (rd["burnt"] as Array).is_empty()}
+	_psu_cache[key] = out
+	return out
+
+
+func _psu_plan(build: Array, check: Dictionary, active: Array[String], vs: float, load: float, key: String) -> Dictionary:
+	var parts := active.size()
+	for b: Array in build:
+		if b[0] == "r":
+			parts += _recipe_count(b[3])
+	return {"parts": parts, "active": active, "mains": true, "scale": ceilf(_psu_peak(vs) + 1.0),
+		"leds": [], "probes": ["OUT"], "load": load, "build": build, "checks": [check],
+		"duration": balance.psu_duration, "dt": _psu_dt(), "key": key}
+
+
+## Runs a power supply build on the mains (like timing_readings).
+func _psu_run(build: Array) -> Dictionary:
+	var job := JobDef.new()
+	job.spec = {"supply": 0.0, "mains": {"volts": balance.mains_volts, "hz": PartLibrary.get_def("mains").frequency},
+		"duration": balance.psu_duration, "dt": _psu_dt()}
+	job.set_meta("timing_reference", build)
+	return timing_readings(job)
+
+
+func _psu_dt() -> float:
+	return 1.0 / (PartLibrary.get_def("mains").frequency * balance.psu_steps_per_cycle)
+
+
+## A secondary's peak volts less one diode drop (at the mains' rated volts).
+func _psu_peak(vs: float) -> float:
+	var xf := PartLibrary.get_def("transformer")
+	return vs * balance.mains_volts / xf.primary_voltage * sqrt(2.0) - PartLibrary.get_def("diode").forward_voltage
+
+
+## Difficulty effort of a minimal build's parts (JobDef.effort, without resistors).
+func _effort_of(parts: Array) -> int:
+	var e := 0
+	for id: String in parts:
+		e += 2 if balance.difficulty_heavy_parts.has(id) else 1
+	return e
+
+
+## True if a job of this effort (steady-job scale, as JobDef.get_difficulty uses for
+## timed jobs without a 555) is in the difficulty window generate() deals at.
+func _level_fits(effort: int) -> bool:
+	if _level_window.is_empty():
+		return true
+	return JobDef.level_of(effort, balance.difficulty_steps_for("analog")) >= _level_window[0] \
+		and JobDef.level_of(effort, balance.difficulty_steps_for("analog")) <= _level_window[1]
+
+
 ## The astable: R1 battery -> DIS, R2 DIS -> capacitor (THR and TRG), OUT on "o".
 static func _astable_build(a: Dictionary) -> Array:
 	return [["555", "d", "c", "c", "+", "0", "o"], ["r", "+", "d", a["r1"]], ["r", "d", "c", a["r2"]],
@@ -326,26 +636,44 @@ func _blink_duration(a: Dictionary, f_lo: float, cycles: float = -1.0) -> float:
 
 func _make_timing_job(tier: int, boss: bool, v: float, plan: Dictionary) -> JobDef:
 	var job := _make_analog_job(tier, boss, v, plan)
-	if not flavor.timing_templates.is_empty():
+	# A family with its own flavor already got it in _make_analog_job.
+	if not flavor.timing_templates.is_empty() and flavor.for_family(str(plan.get("family", ""))).is_empty():
 		var redo := _new_job(tier, boss, flavor.timing_templates)
 		job.id = redo.id
 		job.title = redo.title
 		job.client_text = redo.client_text
 	job.spec_type = "waveform"
-	var duration := snappedf(float(plan["duration"]), 0.1)
+	if plan.has("pulse"):
+		# SIG off, on from pulse[0], off again from pulse[1] (SpecChecker.signal_schedule).
+		(job.spec["signal"] as Dictionary)["pulse"] = plan["pulse"]
+	# A fixed time step (power supplies) keeps its exact duration: whole mains cycles.
+	var duration := float(plan["duration"]) if plan.has("dt") else snappedf(float(plan["duration"]), 0.1)
 	job.spec["duration"] = duration
+	if plan.has("dt"):
+		job.spec["dt"] = float(plan["dt"])
 	# timing_steps over the run, finer if a fast trace needs it (timing_steps_per_period
 	# for each cycle of the fastest), but never more than timing_max_steps.
 	var dt := duration / balance.timing_steps
 	if plan.has("fastest"):
 		dt = minf(dt, 1.0 / (float(plan["fastest"]) * balance.timing_steps_per_period))
-	job.spec["dt"] = maxf(dt, duration / balance.timing_max_steps)
+	if not plan.has("dt"):
+		job.spec["dt"] = maxf(dt, duration / balance.timing_max_steps)
 	job.base_chips = balance.gen_value(balance.timing_base_chips, tier)
 	job.base_mult = balance.gen_value(balance.timing_base_mult, tier)
 	# _make_analog_job counts resistors and plan "active"; capacitors and the 555
 	# are in "active".
 	job.remove_meta("analog_reference")
 	job.set_meta("timing_reference", plan["build"])
+	if job.reference_parts.has(TIMER_ID):
+		# User decision: Digital's clocked jobs come with the 555 on the canvas, so
+		# they read as chip jobs (not Analog's RC jobs); the player wires it and picks
+		# its resistors and capacitor. It is still part of the work ("build": true,
+		# JobDef.effort), but not a card to own, place or count against par.
+		var parts := Array(job.reference_parts)
+		parts.erase(TIMER_ID)
+		job.reference_parts = PackedStringArray(parts)
+		job.par_parts = parts.size() + balance.gen_par_slack
+		job.fixed_parts.append({"part": TIMER_ID, "pos": TIMER_POS, "label": "", "build": true})
 	if boss:
 		# Penny Pincher in Timing: not one part more than the minimal build.
 		job.part_limit = job.par_parts
@@ -362,11 +690,23 @@ static func timing_readings(job: JobDef) -> Dictionary:
 			nodes[name] = circuit.node_count
 			circuit.node_count += 1
 		return nodes[name]
-	circuit.add("battery", node.call("+"), -1, float(job.spec["supply"]), PartLibrary.get_def("battery"), 0)
+	if job.spec.has("mains"):
+		# Power supplies: mains between "L" and the reference.
+		circuit.add("mains", node.call("L"), -1, float(job.spec["mains"]["volts"]), PartLibrary.get_def("mains"), 0)
+	else:
+		circuit.add("battery", node.call("+"), -1, float(job.spec["supply"]), PartLibrary.get_def("battery"), 0)
 	var res_def := PartLibrary.get_def("resistor")
 	var led_ids: Dictionary = {}
 	var probes: Dictionary = {}
+	var coil_id := -1
 	var next_id := 1
+	# A pulsed signal source on node "s", following the spec's schedule.
+	var sources: Array = []
+	var schedule := SpecChecker.signal_schedule(job.spec)
+	if not schedule.is_empty():
+		var src := circuit.add("source", node.call("s"), -1, 0.0, PartLibrary.get_def("signal"), next_id)
+		sources.append([src, schedule.values()[0]])
+		next_id += 1
 	for b: Array in build:
 		match b[0]:
 			"r":
@@ -377,6 +717,27 @@ static func timing_readings(job: JobDef) -> Dictionary:
 				next_id += 1
 			"cap":
 				circuit.add("capacitor", node.call(b[1]), node.call(b[2]), float(b[3]), PartLibrary.get_def(CAP_ID), next_id)
+				next_id += 1
+			"coil":
+				coil_id = next_id
+				circuit.add("inductor", node.call(b[1]), node.call(b[2]), float(b[3]), PartLibrary.get_def(COIL_ID), next_id)
+				next_id += 1
+			"diode":
+				circuit.add("diode", node.call(b[1]), node.call(b[2]), 0.0, PartLibrary.get_def("diode"), next_id)
+				next_id += 1
+			"xfmr":
+				var xp := PackedInt32Array([node.call(b[1]), node.call(b[2]), node.call(b[3]), node.call(b[4])])
+				var xf := circuit.add("transformer", xp[0], xp[1], float(b[5]), PartLibrary.get_def("transformer"), next_id, xp[2])
+				xf.pins = xp
+				next_id += 1
+			"zener":
+				circuit.add("zener", node.call(b[1]), node.call(b[2]), float(b[3]), PartLibrary.get_def("zener"), next_id)
+				next_id += 1
+			"load":
+				circuit.add("resistor", node.call(b[1]), node.call(b[2]), float(b[3]), res_def, next_id)
+				next_id += 1
+			"npn":
+				circuit.add("npn", node.call(b[1]), node.call(b[2]), 0.0, PartLibrary.get_def("npn"), next_id, node.call(b[3]))
 				next_id += 1
 			"555":
 				var pins := PackedInt32Array()
@@ -392,16 +753,34 @@ static func timing_readings(job: JobDef) -> Dictionary:
 				var chip := circuit.add(b[0], chip_pins[0], chip_pins[1], 0.0, PartLibrary.get_def(b[0]), next_id, chip_pins[2])
 				chip.pins = chip_pins
 				next_id += 1
+			"mcu":
+				# ["mcu", sketch, P0 node .. P5 node]
+				var mcu_pins := PackedInt32Array()
+				for k in range(2, b.size()):
+					mcu_pins.append(node.call(b[k]))
+				var mcu := circuit.add("mcu", mcu_pins[0], mcu_pins[1], 0.0, PartLibrary.get_def("mcu"), next_id)
+				mcu.pins = mcu_pins
+				AnalogSolver.attach_chip(mcu, str(b[1]))
+				next_id += 1
 			"probe":
 				probes[b[3]] = node.call(b[1])
-	var tr := TransientSolver.run_circuit(circuit, float(job.spec["duration"]), float(job.spec["dt"]))
-	var readings := {"transient": tr, "leds": {}, "probes": {}, "burnt": []}
+	var tr := TransientSolver.run_circuit(circuit, float(job.spec["duration"]), float(job.spec["dt"]), sources)
+	var readings := {"transient": tr, "leds": {}, "probes": {}, "burnt": [], "coil": PackedFloat64Array(), "kicked": []}
 	for label: String in led_ids:
 		readings["leds"][label] = tr.current_series(led_ids[label])
 	for label: String in probes:
 		readings["probes"][label] = tr.node_series(probes[label])
+	if coil_id >= 0:
+		var wave := tr.current_series(coil_id)
+		for k in wave.size():
+			wave[k] = absf(wave[k])
+		readings["coil"] = wave
 	var burnt: Array[int] = []
 	for id: int in tr.burnt:
 		burnt.append(id)
 	readings["burnt"] = burnt
+	var kicked: Array[int] = []
+	for id: int in tr.kicked:
+		kicked.append(id)
+	readings["kicked"] = kicked
 	return readings

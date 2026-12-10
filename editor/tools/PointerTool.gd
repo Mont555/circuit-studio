@@ -34,7 +34,7 @@ func press(p: Vector2i, button: int, shift: bool = false) -> void:
 	if button != MOUSE_BUTTON_LEFT:
 		return
 	start = p
-	if part != null and _is_value_part(part) and editor.is_part_selected(part) and not shift:
+	if part != null and (_is_value_part(part) or part.def.sim_type == "mcu") and editor.is_part_selected(part) and not shift:
 		_cycle_part = part
 	var wire: Wire = null if part != null else sch.wire_at(p)
 	if part == null and wire == null:
@@ -60,7 +60,9 @@ func release(p: Vector2i, button: int) -> void:
 		return
 	match mode:
 		Mode.DRAG:
-			if p == start and _cycle_part != null:
+			if p == start and _cycle_part != null and _cycle_part.def.sim_type == "mcu":
+				editor.code_requested.emit(_cycle_part.id)
+			elif p == start and _cycle_part != null:
 				editor.cycle_value(_cycle_part, 1)
 			else:
 				editor.move_selection(p - start)

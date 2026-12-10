@@ -148,16 +148,27 @@ func refresh(run: RunState) -> void:
 			[Color("ffb34a"), Color("a0400a")], caption, run.can_buy_consumable(i),
 			func() -> void: buy_consumable.emit(i)))
 	# Every part of the mode, added to the inventory when bought; it never sells out.
+	# Parts a board job still needs before it can be accepted glow gold (user decision).
+	var needs := run.board_needs()
 	_parts_caption.text = "PARTS  ·  straight into your hand"
+	if not needs.is_empty():
+		_parts_caption.text += "  ·  GOLD = needed to unlock a job"
 	_parts_caption.visible = not run.shop_parts.is_empty()
 	for i in run.shop_parts.size():
 		var part := run.shop_parts[i]
-		# "RESISTOR" over "BUY  $1" (user decision: no owned count here).
-		var pb := _button(_parts_row, "%s\nBUY  $%d" % [part.get_short_name(), part.price], 9)
+		var need: Dictionary = needs.get(part.id, {})
+		# "RESISTOR" over "BUY  $1" (user decision: no owned count here); a needed
+		# part says how many: "XNOR" over "NEED 1 · $2".
+		var price := "NEED %d  ·  $%d" % [int(need["count"]), part.price] if not need.is_empty() else "BUY  $%d" % part.price
+		var pb := _button(_parts_row, "%s\n%s" % [part.get_short_name(), price], 9)
 		pb.custom_minimum_size = Vector2(112, 36)
 		pb.disabled = not run.can_buy_part(i)
 		pb.tooltip_text = "%s: %d chips when scored." % [part.display_name, part.chips]
-		CgiTheme.apply_candy(pb, Color("7ad0ff"), Color("1a4c9a"))
+		if need.is_empty():
+			CgiTheme.apply_candy(pb, Color("7ad0ff"), Color("1a4c9a"))
+		else:
+			pb.tooltip_text += "\nNeeded for: %s" % ", ".join(need["jobs"])
+			CgiTheme.apply_candy(pb, Color("ffd84a"), Color("a0600a"))
 		pb.pressed.connect(func() -> void: buy_part.emit(i))
 	for i in run.gadgets.size():
 		var g := run.gadgets[i]

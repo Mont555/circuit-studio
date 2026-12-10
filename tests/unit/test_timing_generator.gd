@@ -1,55 +1,83 @@
 extends GutTest
-## Generated Timing jobs: the stored minimal build passes its waveform spec when run
-## through the transient solver, part counts per tier, bosses' Penny Pincher limit,
-## the minimal build reaches the target first try, padding never pays, the Timing
-## run and its unlock. Plus SpecChecker's waveform checks on a drawn schematic.
+## Generated timed jobs (Analog mode's waveform jobs): the stored minimal build passes
+## its waveform spec when run through the transient solver, part counts per tier,
+## bosses' Penny Pincher limit, the minimal build reaches the target first try,
+## padding never pays. Plus SpecChecker's waveform checks on a drawn schematic.
+## The digital timing families (two_speed, chaser) are dealt by no mode until Hybrid:
+## their tests use a balance that deals every family at any difficulty.
 
 const SAMPLES := 16
 
 var balance: BalanceDef
+var all_families: BalanceDef
 
 
 func before_all() -> void:
 	balance = load("res://data/balance.tres") as BalanceDef
+	all_families = balance.duplicate() as BalanceDef
+	var every := ",".join(TimingJobGenerator.TIMING_FAMILIES)
+	all_families.timing_families = PackedStringArray([every, every, every])
+	all_families.tier_difficulty_min = PackedInt32Array()
+	all_families.tier_difficulty_max = PackedInt32Array()
+	all_families.boss_difficulty_min = PackedInt32Array()
+	all_families.boss_difficulty_max = PackedInt32Array()
+	all_families.timing_parts_min = PackedInt32Array([2])
+	all_families.timing_parts_max = PackedInt32Array([7])
 
 
-func _gen(seed: int) -> TimingJobGenerator:
+## A generator of timed jobs only (no steady-state analog families).
+func _gen(seed: int, b: BalanceDef = null) -> TimingJobGenerator:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	return TimingJobGenerator.new(balance, rng)
+	var gen := TimingJobGenerator.new(b if b != null else balance, rng)
+	gen.with_steady = false
+	return gen
 
 
 func test_reference_build_meets_spec() -> void:
-	for tier in range(1, balance.win_tier + 1):
-		var gen := _gen(30 + tier)
-		for i in SAMPLES:
-			var boss := i % 4 == 0
-			var job := gen.generate(tier, boss)
-			assert_not_null(job)
-			if job == null:
-				continue
-			assert_eq(job.spec_type, "waveform")
-			var res := SpecChecker.check_waveform(job.spec, TimingJobGenerator.timing_readings(job))
-			assert_true(res.passed, "%s %s: %s" % [job.id, job.spec, res.message])
-			var n := job.reference_parts.size()
-			if boss:
-				assert_eq(n, balance.gen_value(balance.timing_boss_parts, tier))
-				assert_eq(job.get_part_limit(balance), n, "Penny Pincher: not one part spare")
-			else:
-				assert_between(n, balance.gen_value(balance.timing_parts_min, tier), balance.gen_value(balance.timing_parts_max, tier))
+	for b: BalanceDef in [balance, all_families]:
+		for tier in range(1, b.win_tier + 1):
+			var gen := _gen(30 + tier, b)
+			for i in SAMPLES:
+				var boss := i % 4 == 0
+				var job := gen.generate(tier, boss)
+				assert_not_null(job)
+				if job == null:
+					continue
+				assert_eq(job.spec_type, "waveform")
+				var res := SpecChecker.check_waveform(job.spec, TimingJobGenerator.timing_readings(job))
+				assert_true(res.passed, "%s %s: %s %s" % [job.id, job.spec, res.message, job.get_meta("timing_reference")])
+				# The build's size counts the 555 that comes with the job (a fixed part).
+				var cards := job.reference_parts.size()
+				var n := cards + (1 if job.uses_part("timer555") else 0)
+				# Coil jobs have no 555: sized like the steady jobs.
+				var small := job.reference_parts.has("inductor")
+				if job.reference_parts.has("transformer"):
+					continue  # power supplies: any size (FREE_SIZE_FAMILIES)
+				if boss:
+					assert_eq(n, b.gen_value(b.analog_boss_parts if small else b.timing_boss_parts, tier))
+					assert_eq(job.get_part_limit(b), cards, "Penny Pincher: not one placed part spare")
+				elif small:
+					assert_between(n, b.gen_value(b.analog_parts_min, tier), b.gen_value(b.analog_parts_max, tier))
+				else:
+					assert_between(n, b.gen_value(b.timing_parts_min, tier), b.gen_value(b.timing_parts_max, tier))
 
 
 func test_every_family_appears() -> void:
 	var seen: Dictionary = {}
 	for tier in range(1, balance.win_tier + 1):
-		var gen := _gen(60 + tier)
+		var gen := _gen(60 + tier, all_families)
 		for i in 40:
 			var job := gen.generate(tier, false)
 			var build: Array = job.get_meta("timing_reference")
 			var has_555 := build.any(func(b: Array) -> bool: return b[0] == "555")
 			var leds: Array = job.spec["checks"].filter(func(c: Dictionary) -> bool: return c.has("led"))
 			var kind: String = job.spec["checks"][0]["kind"]
-			if build.any(func(b: Array) -> bool: return b[0] == "dff"):
+			if build.any(func(b: Array) -> bool: return b[0] == "xfmr"):
+				seen["psu_zener" if build.any(func(b: Array) -> bool: return b[0] == "zener") else "psu"] = true
+			elif build.any(func(b: Array) -> bool: return b[0] == "coil"):
+				seen["coil"] = true
+			elif build.any(func(b: Array) -> bool: return b[0] == "dff"):
 				seen["two_speed"] = true
 			elif build.any(func(b: Array) -> bool: return b[0] == "counter"):
 				seen["chaser"] = true
@@ -63,11 +91,6 @@ func test_every_family_appears() -> void:
 				seen["blinker"] = true
 	assert_eq(seen.size(), TimingJobGenerator.TIMING_FAMILIES.size(), str(seen.keys()))
 
-
-func test_families_need_owned_parts() -> void:
-	var gen := _gen(1)
-	gen.owned_parts.assign(["resistor", "capacitor", "led"])
-	assert_eq(gen.tier_families(1), ["rc_delay"] as Array[String], "no 555, no blinkers")
 
 
 func _ctx(job: JobDef, extra: int = 0) -> ScoreContext:
@@ -87,55 +110,88 @@ func _ctx(job: JobDef, extra: int = 0) -> ScoreContext:
 
 
 func test_minimal_build_reaches_target_first_try() -> void:
-	for tier in range(1, balance.win_tier + 1):
-		var gen := _gen(80 + tier)
-		for i in SAMPLES:
-			var job := gen.generate(tier, i % 4 == 0)
-			assert_gte(_ctx(job).score, job.get_target_score(balance), "%s (%d parts)" % [job.id, job.reference_parts.size()])
+	for b: BalanceDef in [balance, all_families]:
+		for tier in range(1, balance.win_tier + 1):
+			var gen := _gen(80 + tier, b)
+			for i in SAMPLES:
+				var job := gen.generate(tier, i % 4 == 0)
+				assert_gte(_ctx(job).score, job.get_target_score(balance), "%s (%d parts)" % [job.id, job.reference_parts.size()])
 
 
 func test_padding_never_earns_more_money() -> void:
+	for b: BalanceDef in [balance, all_families]:
+		for tier in range(1, balance.win_tier + 1):
+			var gen := _gen(90 + tier, b)
+			for i in 10:
+				var job := gen.generate(tier, false)
+				var lean := JobEconomy.total(JobEconomy.payout_breakdown(job, balance, _ctx(job).score, 2, 50))
+				for k in range(1, 4):
+					var padded := JobEconomy.total(JobEconomy.payout_breakdown(job, balance, _ctx(job, k).score, 2, 50))
+					assert_lte(padded, lean, "%s + %d resistors" % [job.id, k])
+
+
+## User decision: the 555 (and the flip-flop and counter) are Digital's.
+func test_analog_mode_deals_no_555_or_chip_jobs() -> void:
 	for tier in range(1, balance.win_tier + 1):
-		var gen := _gen(90 + tier)
-		for i in 10:
-			var job := gen.generate(tier, false)
-			var lean := JobEconomy.total(JobEconomy.payout_breakdown(job, balance, _ctx(job).score, 2, 50))
-			for k in range(1, 4):
-				var padded := JobEconomy.total(JobEconomy.payout_breakdown(job, balance, _ctx(job, k).score, 2, 50))
-				assert_lte(padded, lean, "%s + %d resistors" % [job.id, k])
+		var gen := _gen(40 + tier)
+		gen.with_steady = true
+		for i in 8:
+			var job := gen.generate(tier, i % 4 == 0)
+			for id: String in job.reference_parts:
+				assert_false(id in ["timer555", "dff", "counter"], "%s uses %s" % [job.id, id])
 
 
-func test_timing_run() -> void:
-	var run := RunState.new(balance, 9, [], [], [], "timing")
-	assert_eq(run.mode, "timing")
-	for job: JobDef in run.board:
-		assert_eq(job.spec_type, "waveform")
-	var ids: Array = RunState.drawer_parts("timing").map(func(d: PartDef) -> String: return d.id)
-	assert_has(ids, "capacitor")
-	assert_has(ids, "timer555")
-	assert_has(ids, "dff", "every Timing part from tier 1, like Analog")
-	assert_has(ids, "counter")
-	assert_has(run.deck.card_types(), "dff", "in the starting deck")
-	assert_has(run.deck.card_types(), "counter")
-	assert_has(ids, "resistor")
-	assert_does_not_have(RunState.drawer_parts("analog").map(func(d: PartDef) -> String: return d.id), "timer555")
-	for d: GadgetDef in run._gadget_pool:
-		assert_ne(d.id, "logic_probe")
-	assert_true(run._gadget_pool.any(func(d: GadgetDef) -> bool: return d.id == "resistor_tin"))
+## A Digital generator (truth tables + timed jobs).
+func _digital(seed: int) -> TimingJobGenerator:
+	var gen := _gen(seed)
+	gen.with_steady = true
+	gen.timed_mode = "digital"
+	return gen
 
 
-func test_timing_unlocks_by_winning_analog() -> void:
-	Progress.use_path("user://test_progress.cfg")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_progress.cfg"))
-	Progress.debug_override = false
-	assert_false(Progress.is_unlocked("timing"))
-	Progress.record_win("logic")
-	assert_false(Progress.is_unlocked("timing"), "Logic opens Analog only")
-	assert_eq(Progress.record_win("analog"), ["timing"] as Array[String])
-	assert_true(Progress.is_unlocked("timing"))
-	Progress.debug_override = null
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_progress.cfg"))
-	Progress.use_path(Progress.PATH)
+## User decision: Digital's clocked jobs come with the 555 on the canvas. It is part
+## of the build (difficulty) but not a card: NEEDS, par and Penny Pincher leave it
+## out, and it scores no chips; the minimal build still reaches the target.
+func test_clocked_jobs_come_with_their_555() -> void:
+	for tier in range(1, balance.win_tier + 1):
+		var gen := _digital(70 + tier)
+		gen.with_steady = false
+		for i in 16:
+			var boss := i % 4 == 0
+			var job := gen.generate(tier, boss)
+			assert_not_null(job)
+			if job == null:
+				continue
+			var timers: Array = job.fixed_parts.filter(func(fp: Dictionary) -> bool: return fp["part"] == "timer555")
+			assert_eq(timers.size(), 1, "%s has its 555 on the canvas" % job.id)
+			assert_false(job.reference_parts.has("timer555"))
+			assert_eq(job.par_parts, job.reference_parts.size())
+			assert_eq(job.get_difficulty(balance), JobDef.level_of(job.effort(balance), balance.timing_difficulty_steps),
+				"still on the 555 jobs' scale")
+			var sch := job.create_schematic()
+			assert_true(sch.parts.any(func(p: PlacedPart) -> bool: return p.def.id == "timer555" and p.fixed))
+			assert_gte(_ctx(job).score, job.get_target_score(balance), "%s (%s)" % [job.id, ",".join(job.reference_parts)])
+			if boss:
+				assert_eq(job.get_part_limit(balance), job.reference_parts.size())
+
+
+func test_digital_deals_truth_tables_and_timed_jobs() -> void:
+	var gen := _digital(51)
+	assert_eq(gen.tier_families(1), ["blinker", "led_delay"])
+	assert_has(gen.tier_families(2), "two_speed")
+	assert_has(gen.tier_families(3), "chaser")
+	var kinds: Dictionary = {}
+	for i in 30:
+		var job := gen.generate(1, false)
+		kinds[job.spec_type] = true
+		if job.spec_type == "waveform":
+			assert_true(job.uses_part("timer555"))
+			assert_false(job.reference_parts.has("timer555"), "the 555 comes with the job, not as a card")
+			var res := SpecChecker.check_waveform(job.spec, TimingJobGenerator.timing_readings(job))
+			assert_true(res.passed, "%s: %s" % [job.id, res.message])
+	assert_true(kinds.has("truth_table") and kinds.has("waveform"), "truth tables and timed jobs on one board: %s" % [kinds.keys()])
+	for kind: String in kinds:
+		assert_has(["truth_table", "waveform", "sequence"], kind, "Digital deals only its own kinds")
 
 
 func _wave_readings(led_amps: Array, dt: float) -> Dictionary:
@@ -180,14 +236,6 @@ func test_waveform_checks() -> void:
 	assert_true(res.passed, res.message)
 	assert_eq(res.checks[0]["wave"].size(), 100, "the trace rides along for the scope")
 
-
-func test_digital_families_need_the_chips() -> void:
-	var gen := _gen(2)
-	gen.owned_parts.assign(["resistor", "capacitor", "timer555", "led"])
-	assert_does_not_have(gen.tier_families(2), "two_speed")
-	assert_does_not_have(gen.tier_families(2), "chaser")
-	gen.owned_parts.append("counter")
-	assert_has(gen.tier_families(2), "chaser")
 
 
 func test_order_check() -> void:

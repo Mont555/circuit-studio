@@ -15,10 +15,16 @@ func _job(parts: Array, signal_: bool = false) -> JobDef:
 
 func test_levels_rise_with_effort() -> void:
 	assert_eq(_job(["resistor"]).get_difficulty(bal), 1)
-	assert_eq(_job(["resistor", "resistor", "resistor"]).get_difficulty(bal), 2)
+	assert_eq(_job(["resistor", "resistor", "resistor", "resistor"]).get_difficulty(bal), 1, "analog scale")
+	assert_eq(_job(["resistor", "resistor", "resistor", "resistor", "resistor"]).get_difficulty(bal), 2)
+	# Same effort on the logic scale rates higher.
+	var logic := _job(["and", "and", "and"])
+	logic.spec_type = "truth_table"
+	logic.spec = {"inputs": ["A", "B"], "outputs": ["Y"]}
+	assert_eq(logic.get_difficulty(bal), 2)
 	# Heavy parts count double, a signal adds one.
 	assert_eq(_job(["npn"], true).effort(bal), 3)
-	assert_eq(_job(["opamp", "npn", "resistor", "resistor"], true).get_difficulty(bal), 5)
+	assert_eq(_job(["opamp", "npn", "resistor", "resistor", "resistor"], true).get_difficulty(bal), 5)
 
 
 func test_level_is_always_in_range() -> void:
@@ -40,12 +46,12 @@ func test_logic_counts_extra_inputs_and_outputs() -> void:
 
 
 func test_later_tiers_are_harder_on_average() -> void:
-	for mode: String in ["logic", "analog"]:
+	for mode: String in RunState.MODES:
 		var avg: Array[float] = []
 		for tier in range(1, 4):
 			var rng := RandomNumberGenerator.new()
 			rng.seed = 40 + tier
-			var gen: JobGenerator = AnalogJobGenerator.new(bal, rng) if mode == "analog" else JobGenerator.new(bal, rng)
+			var gen: JobGenerator = JobGenerator.new(bal, rng) if mode == "digital" else RunState.new_generator(mode, bal, rng)
 			var sum := 0
 			for i in 40:
 				sum += gen.generate(tier, false).get_difficulty(bal)
@@ -56,7 +62,7 @@ func test_later_tiers_are_harder_on_average() -> void:
 
 func test_harder_jobs_pay_more() -> void:
 	var easy := _job(["resistor"])
-	var expert := _job(["opamp", "npn", "resistor", "resistor"], true)
+	var expert := _job(["opamp", "npn", "resistor", "resistor", "resistor"], true)
 	easy.tier = 2
 	expert.tier = 2
 	var base := bal.payout_for_tier(2)
@@ -68,7 +74,7 @@ func test_harder_jobs_pay_more() -> void:
 
 
 func test_boss_doubles_the_bonus_and_breakdown_shows_it() -> void:
-	var job := _job(["opamp", "npn", "resistor", "resistor"], true)
+	var job := _job(["opamp", "npn", "resistor", "resistor", "resistor"], true)
 	job.tier = 3
 	job.is_boss = true
 	var bonus := job.get_difficulty_bonus(bal)
@@ -82,7 +88,7 @@ func test_boss_doubles_the_bonus_and_breakdown_shows_it() -> void:
 
 
 func test_hand_set_payout_has_no_bonus() -> void:
-	var job := _job(["opamp", "npn", "resistor", "resistor"], true)
+	var job := _job(["opamp", "npn", "resistor", "resistor", "resistor"], true)
 	job.payout = 7
 	assert_eq(job.get_payout(bal), 7)
 	assert_eq(job.get_difficulty_bonus(bal), 0)

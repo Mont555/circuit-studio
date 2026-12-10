@@ -9,16 +9,40 @@ extends RefCounted
 ## used on a job replaced from the deck afterwards (user decision).
 
 enum Phase { BOARD, JOB, SHOP, LOST, WON }
-## Game modes: Logic (truth tables, gates) and Analog (volts, resistors, LEDs;
-## unlocked by winning a Logic run, see Progress).
-const MODES: Array[String] = ["logic", "analog", "timing"]
+## Game modes (user decision: one mode per side of electronics): Digital (truth
+## tables, gates) and Analog (volts, resistors, LEDs, transistors, op-amps, and
+## capacitors over time; unlocked by winning a Digital run, see Progress), then
+## Hybrid (gates and analog parts together, unlocked by winning Analog), then
+## Embedded (a microcontroller programmed in C with the electronics around it,
+## unlocked by winning Hybrid).
+const MODES: Array[String] = ["digital", "analog", "hybrid", "embedded"]
 ## Part categories each mode's drawer shows (ground/rail labels via MODE_LABELS).
-const MODE_CATEGORIES := {"logic": ["logic"], "analog": ["analog"], "timing": ["analog", "timing"]}
-## Logic needs no labels (user decision: constant 0/1 inputs were never used).
-const MODE_LABELS := {"logic": [], "analog": ["ground"], "timing": ["ground"]}
+## Gates are category "logic"; the clocked parts (555, D flip-flop, counter) are
+## "timing", Digital's too (user decision: the 555 is Digital-only, and every digital
+## part shows in the drawer, though the run starts with the gates alone).
+const MODE_CATEGORIES := {"digital": ["logic", "timing"], "analog": ["analog"], "hybrid": ["logic", "timing", "analog"],
+	"embedded": ["embedded", "analog"]}
+## Parts of another category a mode's drawer also offers: the 555 in Digital sets
+## its rate with resistors and a capacitor.
+const MODE_EXTRA_PARTS := {"digital": ["capacitor", "resistor"], "analog": [],
+	"hybrid": [], "embedded": []}
+## Parts only ever supplied by a job: shown in the drawer like every part (greyed,
+## never in hand), but never a card in a deck or the shop (user
+## decision: Digital's clocked jobs come with their 555 on the canvas; Embedded jobs
+## come with the microcontroller, whose flash grows with Gadgets instead).
+const JOB_SUPPLIED_PARTS := ["timer555", "mcu"]
+## The drawer's order (user decision: grouped, not alphabetical): gates from the
+## simplest, the clocked chips, passive parts, then semiconductors. Parts not listed
+## go last, by id.
+const DRAWER_ORDER := ["and", "nand", "or", "nor", "xor", "xnor", "not", "buffer",
+	"mcu", "timer555", "dff", "counter",
+	"resistor", "pot", "capacitor", "inductor", "transformer",
+	"diode", "zener", "led", "npn", "opamp"]
+## Digital needs no labels (user decision: constant 0/1 inputs were never used).
+const MODE_LABELS := {"digital": [], "analog": ["ground"], "hybrid": ["ground"], "embedded": ["ground"]}
 
 var balance: BalanceDef
-var mode: String = "logic"
+var mode: String = "digital"
 var rng := RandomNumberGenerator.new()
 var session: JobSession
 ## The run's parts deck; the session limits placing to its hand.
@@ -27,7 +51,8 @@ var phase: Phase = Phase.BOARD
 var tier: int = 1
 ## 0-based job slot within the tier; the last slot is the boss.
 var job_in_tier: int = 0
-## "broke" (no affordable job) or "boss" (failed a boss job) when LOST.
+## "broke" (no affordable job), "boss" (failed a boss job) or "burnt" (a part burnt
+## out and the inventory has no spare to rebuild with) when LOST.
 var lose_reason: String = ""
 
 var gadgets: Array[Gadget] = []
@@ -66,7 +91,7 @@ var _done_ids: Dictionary = {}  # job id -> true
 ## pools default to everything in data/ (see Catalog).
 func _init(p_balance: BalanceDef = null, p_seed: int = 0, jobs: Array[JobDef] = [],
 		gadget_pool: Array[GadgetDef] = [], consumable_pool: Array[ConsumableDef] = [],
-		p_mode: String = "logic") -> void:
+		p_mode: String = "digital") -> void:
 	balance = p_balance if p_balance != null else load(Scorer.DEFAULT_BALANCE_PATH) as BalanceDef
 	session = JobSession.new(balance)
 	deck = PartDeck.new(rng)
@@ -84,19 +109,31 @@ var money: int:
 		session.money = value
 
 
+## The job generator a mode deals with.
+static func new_generator(p_mode: String, p_balance: BalanceDef, p_rng: RandomNumberGenerator) -> JobGenerator:
+	match p_mode:
+		"analog":
+			# Steady-state jobs and timed ones (capacitors, coils, power supplies).
+			return TimingJobGenerator.new(p_balance, p_rng)
+		"hybrid":
+			# Crossover jobs: gates and analog parts together.
+			return HybridJobGenerator.new(p_balance, p_rng)
+		"embedded":
+			# A microcontroller programmed in C, with resistors and transistors around it.
+			return EmbeddedJobGenerator.new(p_balance, p_rng)
+	# Digital: truth tables, displays, and timed 555 / flip-flop / counter jobs.
+	var digital := TimingJobGenerator.new(p_balance, p_rng)
+	digital.timed_mode = "digital"
+	return digital
+
+
 ## Fresh run with `seed` (0 = random seed) in `p_mode` ("" = keep the current mode).
 func start(seed: int = 0, p_mode: String = "") -> void:
 	if p_mode != "":
 		mode = p_mode
 	if _generator == null or _generator_mode != mode:
 		_generator_mode = mode
-		match mode:
-			"analog":
-				_generator = AnalogJobGenerator.new(balance, rng)
-			"timing":
-				_generator = TimingJobGenerator.new(balance, rng)
-			_:
-				_generator = JobGenerator.new(balance, rng)
+		_generator = new_generator(mode, balance, rng)
 	_gadget_pool.assign(_all_gadgets.filter(func(d: GadgetDef) -> bool: return d.modes.is_empty() or d.modes.has(mode)))
 	if seed != 0:
 		rng.seed = seed
@@ -156,9 +193,69 @@ func reroll_board() -> bool:
 	return true
 
 
+## A board job can be taken when its fee is affordable and the inventory holds its
+## parts (user decision: no accepting a job you lack the parts for).
 func can_accept(index: int) -> bool:
 	return (phase == Phase.BOARD and index >= 0 and index < board.size()
-			and session.can_afford_fee(board[index]))
+			and session.can_afford_fee(board[index]) and owns_parts_for(board[index]))
+
+
+## True if the job can be taken now, buying any parts it lacks first.
+func can_take(index: int) -> bool:
+	if phase != Phase.BOARD or index < 0 or index >= board.size():
+		return false
+	var cost := cost_to_take(board[index])
+	return cost >= 0 and money >= cost
+
+
+## Price of the parts the inventory lacks for a board job (0 if it has them all).
+func missing_parts_cost(job: JobDef) -> int:
+	var cost := cost_to_take(job)
+	return cost - job.get_fee(balance) if cost >= 0 else -1
+
+
+## The job's button (user decision): buys the parts it lacks, straight into the hand,
+## then accepts it. Buys nothing unless it can afford the parts and the fee together.
+func take_job(index: int) -> bool:
+	if not can_take(index):
+		return false
+	var missing := missing_parts(board[index])
+	for id: String in missing:
+		var k := shop_parts.find_custom(func(d: PartDef) -> bool: return d != null and d.id == id)
+		for n in int(missing[id]):
+			if not buy_part(k):
+				return false
+	return accept(index)
+
+
+## Parts the inventory lacks for the jobs on the board (only while choosing a job):
+## {id: {"count": most any one job still needs, "jobs": [titles needing it]}}. The
+## parts shop highlights them (user decision).
+func board_needs() -> Dictionary:
+	var out: Dictionary = {}
+	if phase != Phase.BOARD:
+		return out
+	for job: JobDef in board:
+		var missing := missing_parts(job)
+		for id: String in missing:
+			var entry: Dictionary = out.get(id, {"count": 0, "jobs": []})
+			entry["count"] = maxi(int(entry["count"]), int(missing[id]))
+			(entry["jobs"] as Array).append(job.title)
+			out[id] = entry
+	return out
+
+
+## What taking a board job costs right now: its fee plus the shop price of the parts
+## the inventory lacks for it. -1 if a missing part isn't for sale.
+func cost_to_take(job: JobDef) -> int:
+	var cost := job.get_fee(balance)
+	var missing := missing_parts(job)
+	for id: String in missing:
+		var k := shop_parts.find_custom(func(d: PartDef) -> bool: return d != null and d.id == id)
+		if k < 0:
+			return -1
+		cost += shop_parts[k].price * int(missing[id])
+	return cost
 
 
 ## Pays the fee and opens the job.
@@ -191,9 +288,8 @@ func _open_board() -> void:
 func _deal_board() -> void:
 	board.clear()
 	if _jobs.is_empty():
-		# Jobs are rated with the part types the player owns (user decision), so
-		# difficulty matches what the deck can build.
-		_generator.owned_parts = deck.card_types()
+		# User decision: what the board deals doesn't depend on the inventory; a job
+		# needing parts the player lacks is what the shop's parts are for.
 		for i in 1 if is_boss_slot() else balance.board_size:
 			var job := _generator.generate(tier, is_boss_slot())
 			if job != null:
@@ -219,9 +315,12 @@ func _tier_jobs(boss: bool) -> Array[JobDef]:
 
 
 ## GDD: the run is over if no offered job can be afforded, counting a reroll.
+## Lost ("broke") when no board job can be taken, not even after buying its missing
+## parts, and a board reroll can't help either.
 func _check_broke() -> void:
 	for j: JobDef in board:
-		if session.can_afford_fee(j):
+		var cost := cost_to_take(j)
+		if cost >= 0 and money >= cost:
 			return
 	if can_reroll_board():
 		var cheapest := balance.fee_for_tier(tier) if _jobs.is_empty() else -1
@@ -235,6 +334,14 @@ func _check_broke() -> void:
 
 
 # --- End of a job ---------------------------------------------------------------
+
+## Call after each TEST: a burnt-out part with no spare left in the inventory ends
+## the run (user decision), unless the job is over anyway.
+func after_test() -> void:
+	if phase == Phase.JOB and session.out_of_parts and not session.is_over():
+		phase = Phase.LOST
+		lose_reason = "burnt"
+
 
 ## Call once the session is COMPLETE or FAILED: wins, loses, or moves on to the shop.
 func finish_job() -> void:
@@ -297,13 +404,15 @@ func discard_card(id: String) -> bool:
 	return true
 
 
-## True if the hand holds every part of the job's known minimal build.
-func hand_covers(job: JobDef) -> bool:
+## True if the inventory holds every part of the job's known minimal build: needed
+## to accept it (user decision). Cards still in the draw pile count; swaps dig for them.
+func owns_parts_for(job: JobDef) -> bool:
 	return missing_parts(job).is_empty()
 
 
-## Parts the hand is short of for the job's known minimal build: {id: how many
-## more}, sorted by id. Empty when the hand covers it (or no build is known).
+## Parts the inventory (hand, draw and discard piles) is short of for the job's
+## known minimal build: {id: how many more}, sorted by id. Empty when it has them
+## all (or no build is known). The board shows them as NEEDS; BUY PARTS fixes it.
 func missing_parts(job: JobDef) -> Dictionary:
 	var need: Dictionary = {}
 	for id: String in job.reference_parts:
@@ -312,7 +421,7 @@ func missing_parts(job: JobDef) -> Dictionary:
 	ids.sort()
 	var out: Dictionary = {}
 	for id: String in ids:
-		var short := int(need[id]) - deck.hand_count(id)
+		var short := int(need[id]) - deck.count(id)
 		if short > 0:
 			out[id] = short
 	return out
@@ -368,7 +477,7 @@ func _stock_shop() -> void:
 func _card_parts() -> Array[PartDef]:
 	var out: Array[PartDef] = []
 	for d: PartDef in drawer_parts(mode):
-		if not d.is_label():
+		if not d.is_label() and not JOB_SUPPLIED_PARTS.has(d.id):
 			out.append(d)
 	return out
 
@@ -377,13 +486,23 @@ func _card_parts() -> Array[PartDef]:
 static func drawer_parts(p_mode: String) -> Array[PartDef]:
 	var out: Array[PartDef] = []
 	var cats: Array = MODE_CATEGORIES.get(p_mode, ["logic"])
+	var extra: Array = MODE_EXTRA_PARTS.get(p_mode, [])
 	for d: PartDef in PartLibrary.all_defs():
-		if cats.has(d.category):
+		if cats.has(d.category) or extra.has(d.id):
 			out.append(d)
-	out.sort_custom(func(a: PartDef, b: PartDef) -> bool: return a.id < b.id)
+	out.sort_custom(drawer_before)
 	for id: String in MODE_LABELS.get(p_mode, []):
 		out.append(PartLibrary.get_def(id))
 	return out
+
+
+## Drawer order: true if `a` goes before `b` (DRAWER_ORDER, then by id).
+static func drawer_before(a: PartDef, b: PartDef) -> bool:
+	var ra := DRAWER_ORDER.find(a.id)
+	var rb := DRAWER_ORDER.find(b.id)
+	ra = DRAWER_ORDER.size() if ra < 0 else ra
+	rb = DRAWER_ORDER.size() if rb < 0 else rb
+	return ra < rb if ra != rb else a.id < b.id
 
 
 ## A coupon names one part type, rolled from this mode's parts.
@@ -493,6 +612,8 @@ func buy_part(index: int) -> bool:
 	var def := shop_parts[index]
 	money -= def.price
 	deck.add_to_hand(def.id)
+	if phase == Phase.BOARD:
+		_check_broke()  # spent on parts no job can use
 	return true
 
 

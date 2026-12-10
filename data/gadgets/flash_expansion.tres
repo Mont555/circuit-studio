@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GadgetDef" format=3]
+
+[ext_resource type="Script" path="res://data/GadgetDef.gd" id="1_gadgetdef"]
+[ext_resource type="Script" path="res://gadgets/effects/flash_expansion.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_gadgetdef")
+id = "flash_expansion"
+display_name = "Flash Expansion"
+rarity = "common"
+price = 5
+description = "Your chip holds 128 more bytes of program"
+modes = PackedStringArray("embedded")
+params = {
+"bytes": 128
+}
+effect_script = ExtResource("2_effect")

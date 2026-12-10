@@ -150,4 +150,6 @@ func test_units() -> void:
 	assert_eq(Units.ohms(2200), "2.2k")
 	assert_eq(Units.ohms(10000), "10k")
 	assert_eq(Units.ohms(470), "470")
+	assert_eq(Units.ohms(470000), "470k")
+	assert_eq(Units.ohms(1000000), "1M")
 	assert_eq(Units.milliamps(0.0125), "12.5 mA")

@@ -1,10 +1,23 @@
 extends GutTest
+
 ## Generated jobs: correct truth tables, fixed difficulty per tier, solvable within
 ## their rules, and the minimal solution reaches the target on a first try.
 
 const SAMPLES := 60
 
 var balance: BalanceDef
+
+
+func test_xnor_and_buffer_in_the_gate_search() -> void:
+	var full := 15
+	assert_eq(JobGenerator.apply("xnor", 0b0011, 0b0101, full), 0b1001)
+	assert_eq(JobGenerator.apply("buffer", 0b0011, 0, full), 0b0011)
+	assert_has(JobGenerator.all_gates(), "xnor")
+	# XNOR of two inputs: one XNOR gate, or XOR + NOT.
+	var xnor := JobGenerator.apply("xnor", JobGenerator.input_func(0, 2), JobGenerator.input_func(1, 2), full)
+	assert_eq(int(JobGenerator._sizes(2, ["xnor"])["size"][xnor]), 1)
+	assert_eq(int(JobGenerator._sizes(2, ["not", "xor"])["size"][xnor]), 2)
+	assert_eq(int(JobGenerator._sizes(2, ["buffer", "xor"])["size"][xnor]), int(JobGenerator._sizes(2, ["xor"])["size"][xnor]), "a buffer never helps")
 
 
 func before_all() -> void:
@@ -75,7 +88,7 @@ func test_generated_jobs_have_the_tier_difficulty() -> void:
 			assert_eq(total, job.reference_parts.size(), "%s: reference is minimal" % job.id)
 			if boss:
 				assert_eq(total, balance.gen_value(balance.gen_boss_gates, tier))
-				assert_lte(total, balance.penny_pincher_max_parts, "boss fits Penny Pincher")
+				assert_lte(total, job.get_part_limit(balance), "boss fits Penny Pincher")
 				assert_eq(job.modifier, "penny_pincher")
 			else:
 				assert_between(total, balance.gen_value(balance.gen_gates_min, tier), balance.gen_value(balance.gen_gates_max, tier))
@@ -95,7 +108,8 @@ func test_truth_table_rows_are_in_order() -> void:
 func test_jobs_do_not_repeat_within_a_run() -> void:
 	var gen := _gen(5)
 	var seen: Dictionary = {}
-	for i in 12:
+	# Tier 1 deals only EASY tables: about ten 2-input ones, so fewer than that.
+	for i in 8:
 		var job := gen.generate(1, false)
 		var key := str(job.spec["rows"])
 		assert_false(seen.has(key), "repeat at %d" % i)
@@ -162,34 +176,44 @@ func test_run_deals_generated_jobs() -> void:
 	assert_true(run.reroll_board())
 	assert_eq(run.board.size(), balance.board_size)
 
-func test_jobs_are_rated_with_owned_parts_only() -> void:
-	var owned: Array[String] = ["and", "not", "or"]
-	for tier in range(1, balance.win_tier + 1):
-		var gen := _gen(400 + tier)
-		gen.owned_parts = owned
-		assert_eq(gen.available_gates(), owned, "XOR/NAND/NOR left out")
-		for i in 10:
-			var job := gen.generate(tier, i % 4 == 0)
-			assert_not_null(job)
-			for id: String in job.reference_parts:
-				assert_true(owned.has(id), "%s: %s is owned" % [job.id, id])
-
-
-func test_narrow_deck_falls_back_to_all_gates() -> void:
-	var gen := _gen(500)
-	gen.owned_parts.assign(["and"])
-	assert_not_null(gen.generate(3, false), "AND alone can't make tier 3 jobs: fall back")
-	assert_eq(gen.owned_parts.size(), 1, "owned set restored")
-	assert_eq(gen.owned_parts[0], "and")
-
-
-func test_run_board_jobs_fit_the_deck() -> void:
+## User decision: the board doesn't depend on the inventory: a Digital run starts
+## with gates alone, yet its board deals 555 jobs too (their parts are bought).
+func test_board_ignores_the_inventory() -> void:
 	var run := RunState.new(balance, 21)
 	var types := run.deck.card_types()
-	assert_false(types.has("xor"), "starting deck has no XOR")
+	var missing := false
 	for t in 3:
-		for job: JobDef in run.board:
-			for id: String in job.reference_parts:
-				assert_true(types.has(id), "%s: %s is in the deck" % [job.id, id])
+		for k in 6:
+			for job: JobDef in run.board:
+				if job.spec_type == "truth_table":
+					for id: String in job.reference_parts:
+						assert_has(JobGenerator.all_gates(), id)
+				for id: String in job.reference_parts:
+					missing = missing or not types.has(id)
+			run.board_rerolled = false
+			run._jobs.clear()
+			run._deal_board()
 		run.tier += 1
-		run._deal_board()
+	assert_true(missing, "some jobs need parts the starting inventory lacks")
+
+
+## Every family the board can deal has its own client text (job_flavor.tres), so a
+## power supply never reads like a blinker; templates name the client and device.
+func test_every_family_has_its_own_flavor() -> void:
+	var flavor := load("res://data/job_flavor.tres") as JobFlavorDef
+	var families: Array[String] = ["truth_table"]
+	for table: PackedStringArray in [balance.analog_families, balance.timing_families, balance.digital_timing_families,
+			balance.display_families, balance.hybrid_families, balance.sequence_families, balance.embedded_families]:
+		for row: String in table:
+			for f: String in row.split(","):
+				if not families.has(f.strip_edges()):
+					families.append(f.strip_edges())
+	for family in families:
+		var own := flavor.for_family(family)
+		assert_false(own.is_empty(), "%s has client text" % family)
+		if own.is_empty():
+			continue
+		assert_gt((own["devices"] as PackedStringArray).size(), 0, family)
+		for t: String in own["templates"]:
+			assert_true(t.contains("{client}") and t.contains("{device}"), "%s: %s" % [family, t])
+			assert_false(t.contains("at {client}") or t.contains("a {device}"), "%s reads badly: %s" % [family, t])

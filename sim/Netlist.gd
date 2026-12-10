@@ -35,6 +35,29 @@ static func build(schematic: Schematic) -> Netlist:
 	return nl
 
 
+## A netlist straight from parts, no drawing (the job generators' reference builds):
+## each part [part id, label, net per pin...]; nets are numbered from 0.
+static func from_parts(parts: Array) -> Netlist:
+	var nl := Netlist.new()
+	var next_id := 0
+	for p: Array in parts:
+		var def := PartLibrary.get_def(str(p[0]))
+		var pin_nets: Array[int] = []
+		for k in range(2, p.size()):
+			pin_nets.append(int(p[k]))
+			nl.net_count = maxi(nl.net_count, int(p[k]) + 1)
+		nl.entries.append({"type": def.sim_type, "def": def, "label": str(p[1]), "value": 0.0,
+			"part_id": next_id, "pin_nets": pin_nets})
+		nl._entry_index[next_id] = nl.entries.size() - 1
+		next_id += 1
+	nl._net_pin_count.resize(nl.net_count)
+	nl._net_pin_count.fill(0)
+	for e: Dictionary in nl.entries:
+		for net: int in e["pin_nets"]:
+			nl._net_pin_count[net] += 1
+	return nl
+
+
 # --- Queries ---------------------------------------------------------------
 
 func net_of_point(p: Vector2i) -> int:
@@ -165,6 +188,7 @@ func _build(schematic: Schematic) -> void:
 			"def": part.def,
 			"value": part.value,
 			"label": part.label,
+			"code": part.code,
 			"pin_nets": pin_nets,
 		})
 	var virtual_nodes: Dictionary = {}

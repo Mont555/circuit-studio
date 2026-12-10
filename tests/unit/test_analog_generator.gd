@@ -32,7 +32,7 @@ func test_reference_build_meets_spec() -> void:
 			var n := job.reference_parts.size()
 			if boss:
 				assert_eq(n, balance.gen_value(balance.analog_boss_parts, tier))
-				assert_lte(n, balance.penny_pincher_max_parts)
+				assert_lte(n, job.get_part_limit(balance), "boss fits its Penny Pincher limit")
 			else:
 				assert_between(n, balance.gen_value(balance.analog_parts_min, tier), balance.gen_value(balance.analog_parts_max, tier))
 
@@ -41,7 +41,7 @@ func test_every_family_appears() -> void:
 	var seen: Dictionary = {}
 	for tier in range(1, balance.win_tier + 1):
 		var gen := _gen(50 + tier)
-		for i in 30:
+		for i in 60:  # most families are tier 1 (EASY) now
 			var job := gen.generate(tier, false)
 			var kinds: Array = []
 			for c: Dictionary in job.spec["checks"]:
@@ -56,7 +56,8 @@ func test_one_resistor_cannot_solve_a_two_resistor_led_job() -> void:
 	var gen := _gen(3)
 	var checked := 0
 	for i in 60:
-		var job := gen.generate(2, false)
+		# Two-resistor LED jobs are EASY: tier 1 deals them.
+		var job := gen.generate(1, false)
 		var checks: Array = job.spec["checks"]
 		if checks.size() != 1 or checks[0]["kind"] != "led" or job.reference_parts.size() != 2:
 			continue
@@ -108,15 +109,26 @@ func test_padding_never_earns_more_money() -> void:
 func test_analog_run() -> void:
 	var run := RunState.new(balance, 9, [], [], [], "analog")
 	assert_eq(run.mode, "analog")
-	for job: JobDef in run.board:
-		assert_eq(job.spec_type, "analog")
+	# User decision: everything analog in one mode, steady readings and timed jobs.
+	var types: Dictionary = {}
+	for seed in range(1, 30):
+		run.start(seed, "analog")
+		for job: JobDef in run.board:
+			types[job.spec_type] = true
+	assert_eq(types.keys().size(), 2, "steady (analog) and timed (waveform) jobs: %s" % [types.keys()])
+	assert_true(types.has("analog") and types.has("waveform"))
 	var ids: Array = RunState.drawer_parts("analog").map(func(d: PartDef) -> String: return d.id)
-	assert_eq(ids, ["diode", "led", "npn", "opamp", "pot", "resistor", "zener", "ground"], "every analog part from the start (no unlock tiers)")
+	assert_eq(ids, ["resistor", "pot", "capacitor", "inductor", "transformer", "diode", "zener", "led", "npn", "opamp", "ground"], "every analog part from the start (no unlock tiers)")
+	assert_does_not_have(ids, "dff", "the clocked chips are Digital's")
 	for d: GadgetDef in run._gadget_pool:
 		assert_ne(d.id, "logic_probe")
-	run.start(5, "logic")
+	assert_true(run._gadget_pool.any(func(d: GadgetDef) -> bool: return d.id == "resistor_tin"))
+	run.start(5, "digital")
 	for job: JobDef in run.board:
-		assert_eq(job.spec_type, "truth_table")
+		assert_true(job.spec_type in ["truth_table", "waveform", "sequence"], "Digital: truth tables, 555 and clocked jobs")
+		if job.spec_type == "waveform":
+			assert_true(job.uses_part("timer555"))
+			assert_false(job.reference_parts.has("timer555"), "the 555 comes with the job, not as a card")
 	for d: GadgetDef in run._gadget_pool:
 		assert_ne(d.id, "resistor_tin")
 
@@ -142,8 +154,16 @@ func test_progress_unlocks_analog_after_a_logic_win() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_progress.cfg"))
 	Progress.debug_override = false
 	assert_false(Progress.is_unlocked("analog"))
-	assert_true(Progress.is_unlocked("logic"))
-	assert_eq(Progress.record_win("logic"), ["analog"] as Array[String])
+	assert_true(Progress.is_unlocked("digital"))
+	assert_eq(Progress.record_win("digital"), ["analog"] as Array[String])
+	assert_true(Progress.is_unlocked("analog"))
+	# A win saved when Digital was called Logic still counts.
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_progress.cfg"))
+	assert_false(Progress.is_unlocked("analog"))
+	var cfg := ConfigFile.new()
+	cfg.set_value("wins", "logic", true)
+	cfg.save("user://test_progress.cfg")
+	assert_true(Progress.has_won("digital"))
 	assert_true(Progress.is_unlocked("analog"))
 	Progress.debug_override = true
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_progress.cfg"))
@@ -153,25 +173,20 @@ func test_progress_unlocks_analog_after_a_logic_win() -> void:
 
 # --- Transistor / op-amp families ----------------------------------------------------
 
-func test_active_families_need_their_part() -> void:
+## User decision: the board doesn't depend on the inventory (missing parts are bought).
+func test_families_are_dealt_whatever_the_inventory() -> void:
 	var gen := _gen(60)
-	gen.owned_parts.assign(["led", "resistor"])
-	var fams := gen.tier_families(3)
-	for f: String in ["led_switch", "amplifier", "comparator"]:
-		assert_false(fams.has(f), "%s needs a part the deck lacks" % f)
-	gen.owned_parts.assign(["npn", "resistor"])
-	fams = gen.tier_families(3)
-	assert_true(fams.has("led_switch"))
-	assert_false(fams.has("amplifier"))
-	gen.owned_parts.clear()
-	assert_true(gen.tier_families(3).has("comparator"), "no deck: every family")
+	for f: String in ["led_switch", "amplifier", "comparator", "zener_led", "power_buffer"]:
+		assert_true(gen.tier_families(2).has(f), f)
+	assert_true(gen.tier_families(1).has("zener_ref"))
+	assert_true(gen.tier_families(3).has("power_amp"))
 
 
 func test_active_families_appear_and_use_a_signal() -> void:
 	var gen := _gen(61)
 	var seen := {"npn": 0, "amplifier": 0, "comparator": 0}
 	for i in 120:
-		var job := gen.generate(3, false)
+		var job := gen.generate(2, false)  # transistor and op-amp jobs: tier 2
 		var first: Dictionary = job.spec["checks"][0]
 		if first["kind"] == "power":
 			continue  # power stages: test_power_jobs_*
@@ -225,16 +240,6 @@ func test_starting_deck_deals_active_jobs() -> void:
 
 
 # --- Zener families ----------------------------------------------------------------
-
-func test_zener_families_need_the_zener() -> void:
-	var gen := _gen(70)
-	gen.owned_parts.assign(["led", "resistor"])
-	assert_false(gen.tier_families(1).has("zener_ref"))
-	assert_false(gen.tier_families(2).has("zener_led"))
-	gen.owned_parts.assign(["zener", "resistor"])
-	assert_true(gen.tier_families(1).has("zener_ref"))
-	assert_true(gen.tier_families(2).has("zener_led"))
-
 
 ## Zener jobs at tiers 1 and 2: SIG swings, OUT holds the breakdown voltage.
 func _zener_jobs(tier: int, seed: int) -> Array[JobDef]:
@@ -335,12 +340,3 @@ func test_power_stages_need_the_transistor() -> void:
 		assert_false(res.burnt.is_empty(), "%s: the op-amp overheats" % job.id)
 	assert_gt(stages, 0, "power buffer / power amp jobs generated")
 
-
-func test_power_stage_families_need_both_parts() -> void:
-	var gen := _gen(92)
-	gen.owned_parts.assign(["opamp", "resistor"])
-	assert_false(gen.tier_families(2).has("power_buffer"))
-	assert_false(gen.tier_families(3).has("power_amp"))
-	gen.owned_parts.assign(["opamp", "npn", "resistor"])
-	assert_true(gen.tier_families(2).has("power_buffer"))
-	assert_true(gen.tier_families(3).has("power_amp"))

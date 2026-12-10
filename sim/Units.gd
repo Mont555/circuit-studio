@@ -29,8 +29,11 @@ static func milliamps(a: float) -> String:
 	return ("%.1f mA" if absf(ma) < 100.0 else "%.0f mA") % ma
 
 
-## Resistor value as printed on the part: 100, 220, 1k, 2.2k, 10k.
+## Resistor value as printed on the part: 100, 220, 1k, 2.2k, 10k, 470k, 1M.
 static func ohms(r: float) -> String:
+	if r >= 1000000.0:
+		var m := r / 1000000.0
+		return ("%dM" % roundi(m)) if is_equal_approx(m, roundf(m)) else ("%.1fM" % m)
 	if r >= 1000.0:
 		var k := r / 1000.0
 		return ("%dk" % roundi(k)) if is_equal_approx(k, roundf(k)) else ("%.1fk" % k)
@@ -78,3 +81,10 @@ static func hertz(f: float) -> String:
 ## A 0..1 share as a percentage: "62%".
 static func percent(x: float) -> String:
 	return "%d%%" % roundi(x * 100.0)
+
+
+## Inductance as printed on the part: "47mH", "1H" (no space, like "47uF").
+static func henries(h: float) -> String:
+	if h >= 1.0:
+		return "%sH" % num(h, 2)
+	return "%smH" % num(h * 1000.0, 1)

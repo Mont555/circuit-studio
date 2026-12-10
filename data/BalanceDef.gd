@@ -17,9 +17,10 @@ extends Resource
 ## Per job: swap a part card in hand for a fresh draw.
 @export var discards_per_job: int = 2
 ## Each mode's starting deck (part ids, repeats = copies).
-@export var logic_start_deck: PackedStringArray = PackedStringArray()
+@export var digital_start_deck: PackedStringArray = PackedStringArray()
 @export var analog_start_deck: PackedStringArray = PackedStringArray()
-@export var timing_start_deck: PackedStringArray = PackedStringArray()
+@export var hybrid_start_deck: PackedStringArray = PackedStringArray()
+@export var embedded_start_deck: PackedStringArray = PackedStringArray()
 
 @export_group("Tier table (index 0 = tier 1)")
 @export var tier_fees: PackedInt32Array = PackedInt32Array()
@@ -52,6 +53,17 @@ extends Resource
 ## 4 steps give levels 1-5 (EASY, FAIR, TRICKY, HARD, EXPERT). Heavy parts count
 ## double in a job's effort.
 @export var difficulty_steps: PackedInt32Array = PackedInt32Array([2, 3, 4, 6])
+## The same steps for Analog mode's steady (spec "analog") and timed ("waveform") jobs (their builds run bigger, so each kind
+## has its own scale; empty = difficulty_steps).
+@export var analog_difficulty_steps: PackedInt32Array = PackedInt32Array()
+@export var timing_difficulty_steps: PackedInt32Array = PackedInt32Array()
+## The difficulty levels (1..5) generated jobs are dealt at, per tier (user decision:
+## tier 1 easy, harder each tier after), regular jobs and bosses. The generators
+## deal only jobs in the window, if they can find one.
+@export var tier_difficulty_min: PackedInt32Array = PackedInt32Array()
+@export var tier_difficulty_max: PackedInt32Array = PackedInt32Array()
+@export var boss_difficulty_min: PackedInt32Array = PackedInt32Array()
+@export var boss_difficulty_max: PackedInt32Array = PackedInt32Array()
 ## Extra payout ($) per difficulty level 1..5 (EASY..EXPERT), added to the tier's
 ## payout before the boss multiplier.
 @export var difficulty_payouts: PackedInt32Array = PackedInt32Array([0, 1, 2, 4, 6])
@@ -93,9 +105,110 @@ extends Resource
 @export var analog_base_chips: PackedInt32Array = PackedInt32Array()
 @export var analog_base_mult: PackedInt32Array = PackedInt32Array()
 
+@export_group("Hybrid jobs (HybridJobGenerator, index 0 = tier 1)")
+## Job families per tier, comma separated (HybridJobGenerator.HYBRID_FAMILIES):
+## logic_led, logic_leds, logic_driver (NPN), threshold (op-amp comparator).
+@export var hybrid_families: PackedStringArray = PackedStringArray()
+## Battery voltages hybrid jobs run on (the gates' logic level too).
+@export var hybrid_supplies: PackedFloat32Array = PackedFloat32Array()
+## Most gates in one function's minimal tree, per tier.
+@export var hybrid_gates_max: PackedInt32Array = PackedInt32Array()
+## logic_driver: base current must be this many times what the LOAD needs / gain.
+@export var hybrid_drive_margin: float = 1.5
+## logic_driver: watts the LOAD may get while it should be off.
+@export var hybrid_off_watts: float = 0.001
+## threshold: volts between SIG's two levels, and how far under half the battery
+## the higher one stays (so a gate can't read SIG on its own).
+@export var hybrid_threshold_gap: float = 1.0
+@export var hybrid_threshold_margin: float = 0.5
+## Base chips / mult per tier.
+@export var hybrid_base_chips: PackedInt32Array = PackedInt32Array()
+@export var hybrid_base_mult: PackedInt32Array = PackedInt32Array()
+## Difficulty steps (JobDef.get_difficulty kind "hybrid").
+@export var hybrid_difficulty_steps: PackedInt32Array = PackedInt32Array()
+
+@export_group("Embedded jobs (EmbeddedJobGenerator, index 0 = tier 1)")
+## Job families per tier, comma separated (EmbeddedJobGenerator.EMBEDDED_FAMILIES).
+@export var embedded_families: PackedStringArray = PackedStringArray()
+## Battery voltage the microcontroller jobs run on.
+@export var embedded_supply: float = 5.0
+## Blink rates the client asks for (Hz), and the window around one (share of it).
+@export var embedded_blink_rates: PackedFloat32Array = PackedFloat32Array()
+@export var embedded_blink_tol: float = 0.15
+## From this tier on, blink jobs also set the duty cycle (on share), within +/- tol.
+@export var embedded_duty_tier: int = 2
+@export var embedded_duty_choices: PackedFloat32Array = PackedFloat32Array()
+@export var embedded_duty_tol: float = 0.1
+## Traffic jobs: how long each light stays on (ms), picked per light.
+@export var embedded_step_ms: PackedInt32Array = PackedInt32Array()
+## Sensor jobs: SIG's two levels are this far apart (V) and on the same side of half
+## the battery (so digitalRead can't tell them apart: it takes analogRead).
+@export var embedded_sensor_gap: float = 1.0
+## Dimmer jobs: the LED's dim level is analogWrite(pin, one of these) of its full
+## current (switch A off), full with A on.
+@export var embedded_dim_levels: PackedInt32Array = PackedInt32Array([64, 96])
+## Dimmer jobs: the dim window's spread, as a share of its centre.
+@export var embedded_dim_tol: float = 0.3
+## Thermostat jobs: how long SIG sits at each step (s; cold, mid, hot, mid, cold),
+## time steps per phase, and the steps the LED gets to settle after SIG moves.
+@export var embedded_thermo_phase: float = 0.3
+@export var embedded_thermo_steps: int = 12
+@export var embedded_thermo_settle_steps: int = 2
+## Timed jobs: time steps over the run, and at least this many per shortest phase
+## (a light's on or off time; the chip changes only between steps).
+@export var embedded_steps: int = 300
+@export var embedded_steps_per_phase: float = 10.0
+## Code size counts toward difficulty: one effort point per this many par tokens.
+@export var embedded_tokens_per_effort: int = 15
+## The chip's flash (bytes) at the start of a run; Gadgets add to it. A program
+## bigger than this won't upload (no TEST).
+@export var embedded_flash_bytes: int = 128
+## Payout: embedded_flash_bonus dollars per embedded_flash_bonus_bytes left free.
+@export var embedded_flash_bonus_bytes: int = 32
+@export var embedded_flash_bonus: int = 1
+## Mult for code at or under the job's token par (like bonus_under_budget for parts).
+@export var bonus_lean_code: int = 3
+## Base chips / mult per tier.
+@export var embedded_base_chips: PackedInt32Array = PackedInt32Array()
+@export var embedded_base_mult: PackedInt32Array = PackedInt32Array()
+## Difficulty steps (JobDef.get_difficulty kind "embedded").
+@export var embedded_difficulty_steps: PackedInt32Array = PackedInt32Array()
+
 @export_group("Timing jobs (TimingJobGenerator)")
-## Families per tier (comma-separated, see TimingJobGenerator.TIMING_FAMILIES).
+## Analog's timed families per tier (comma-separated, see
+## TimingJobGenerator.TIMING_FAMILIES): RC delay, coil, power supplies.
 @export var timing_families: PackedStringArray = PackedStringArray()
+## Digital's timed families per tier (the 555, flip-flop and counter jobs), and the
+## share of Digital's board they get once the deck holds their parts (the rest are
+## truth tables).
+@export var digital_timing_families: PackedStringArray = PackedStringArray()
+@export var digital_timed_share: float = 0.4
+
+@export_group("Sequence jobs (Digital: clocked logic, index 0 = tier 1)")
+## Chance per tier that a Digital board slot is a sequence job (rolled first).
+@export var sequence_share: PackedFloat32Array = PackedFloat32Array()
+## Families per tier, comma separated (JobGenerator.SEQUENCE_FAMILIES).
+@export var sequence_families: PackedStringArray = PackedStringArray()
+## Clock ticks (spec rows) per job.
+@export var sequence_rows: PackedInt32Array = PackedInt32Array()
+## Difficulty steps (JobDef.get_difficulty kind "sequence").
+@export var sequence_difficulty_steps: PackedInt32Array = PackedInt32Array()
+
+@export_group("Display jobs (Digital: 7-segment, bar graph)")
+## Chance per tier that a Digital board slot is a display job (rolled before the
+## timed / truth table split).
+@export var display_share: PackedFloat32Array = PackedFloat32Array()
+## Display families per tier (comma-separated: digits, bars).
+@export var display_families: PackedStringArray = PackedStringArray()
+## Inputs per tier for display jobs, regular and boss. TODO(design): the user asked
+## for 3-input decoder bosses, but those need 14-21 gates and a hand holds
+## `hand_size` cards; kept at 2 until the hand rules allow such builds.
+@export var display_inputs: PackedInt32Array = PackedInt32Array()
+@export var display_boss_inputs: PackedInt32Array = PackedInt32Array()
+## Display jobs' own difficulty scale (their builds run bigger than plain tables).
+@export var display_difficulty_steps: PackedInt32Array = PackedInt32Array()
+
+@export_group("Timing jobs, parts")
 ## Parts in the minimal build per tier (difficulty), regular jobs and boss.
 @export var timing_parts_min: PackedInt32Array = PackedInt32Array()
 @export var timing_parts_max: PackedInt32Array = PackedInt32Array()
@@ -113,6 +226,35 @@ extends Resource
 @export var timing_time_tol: PackedFloat32Array = PackedFloat32Array()
 ## Per tier: the on-time (duty) window either side of the target (0 = not checked).
 @export var timing_duty_tol: PackedFloat32Array = PackedFloat32Array()
+## Coil jobs (flyback): SIG switches high at coil_pulse_on (s), stays high for
+## coil_hold_min..max (s), and the run goes on coil_tail (s) after it drops.
+@export var coil_pulse_on: float = 0.3
+@export var coil_hold_min: float = 0.6
+@export var coil_hold_max: float = 1.2
+@export var coil_tail: float = 0.8
+## The coil current (mA) a job asks for: a window of coil_window_ma (per tier) whose
+## centre lies in coil_ma_min..coil_ma_max (SIG alone can't saturate the transistor
+## much past 40 mA).
+@export var coil_window_ma: PackedFloat32Array = PackedFloat32Array([12.0, 12.0, 8.0])
+@export var coil_ma_min: float = 15.0
+@export var coil_ma_max: float = 34.0
+## Power supply jobs (mains -> transformer -> diode -> capacitor -> LOAD): the mains'
+## RMS volts, the LOAD resistors jobs fix (ohms), time steps per mains cycle, how
+## long a test runs and when the output counts as settled (s; whole cycles after).
+@export var mains_volts: float = 230.0
+@export var psu_loads: PackedFloat32Array = PackedFloat32Array([470.0, 1000.0, 2200.0])
+@export var psu_steps_per_cycle: int = 20
+@export var psu_duration: float = 0.36
+@export var psu_settle: float = 0.26
+## Per tier: the average's window either side of the target (volts).
+@export var psu_volt_tol: PackedFloat32Array = PackedFloat32Array([0.8, 0.6, 0.5])
+## The ripple allowed: the minimal build's ripple times this; and at most this share
+## of the average (so the smoothing capacitor matters).
+@export var psu_ripple_margin: float = 1.25
+@export var psu_ripple_share: float = 0.3
+## Regulated supplies: the Zener current (mA) the series resistor aims for.
+@export var psu_zener_ma_min: float = 5.0
+@export var psu_zener_ma_max: float = 20.0
 ## LED current the reference build aims for when lit (mA).
 @export var timing_led_ma_min: float = 5.0
 @export var timing_led_ma_max: float = 15.0
@@ -168,18 +310,51 @@ extends Resource
 @export var consumable_slots: int = 2
 
 
-## The starting deck for a game mode ("logic" / "analog" / "timing").
+## The starting deck for a game mode ("digital" / "analog").
 func start_deck(mode: String) -> PackedStringArray:
 	match mode:
 		"analog":
 			return analog_start_deck
-		"timing":
-			return timing_start_deck
-	return logic_start_deck
+		"hybrid":
+			return hybrid_start_deck
+		"embedded":
+			return embedded_start_deck
+	return digital_start_deck
 
 
 func fee_for_tier(tier: int) -> int:
 	return _lookup(tier_fees, tier)
+
+
+## The difficulty steps for a job's spec type (truth_table, analog, waveform).
+func difficulty_steps_for(spec_type: String) -> PackedInt32Array:
+	match spec_type:
+		"analog":
+			if not analog_difficulty_steps.is_empty():
+				return analog_difficulty_steps
+		"waveform":
+			if not timing_difficulty_steps.is_empty():
+				return timing_difficulty_steps
+		"hybrid":
+			if not hybrid_difficulty_steps.is_empty():
+				return hybrid_difficulty_steps
+		"embedded":
+			if not embedded_difficulty_steps.is_empty():
+				return embedded_difficulty_steps
+		"sequence":
+			if not sequence_difficulty_steps.is_empty():
+				return sequence_difficulty_steps
+		"display":
+			if not display_difficulty_steps.is_empty():
+				return display_difficulty_steps
+	return difficulty_steps
+
+
+## The difficulty levels a tier deals: [min, max] (1..5 when unset).
+func difficulty_window(tier: int, boss: bool) -> Array[int]:
+	var lo := boss_difficulty_min if boss else tier_difficulty_min
+	var hi := boss_difficulty_max if boss else tier_difficulty_max
+	return [_lookup(lo, tier) if not lo.is_empty() else 1, _lookup(hi, tier) if not hi.is_empty() else 5]
 
 
 ## Extra payout for a difficulty level 1..5.

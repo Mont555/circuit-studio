@@ -24,6 +24,7 @@ static func score(job: JobDef, schematic: Schematic, netlist: Netlist, spec_resu
 	ctx.test_number = test_number
 	ctx.crossings = netlist.crossings.size()
 	ctx.set_parts(schematic.scored_parts())
+	ctx.code_tokens = code_tokens(schematic)
 	return tally(ctx, gadgets, balance)
 
 
@@ -61,6 +62,10 @@ static func tally(ctx: ScoreContext, gadgets: Array = [], balance: BalanceDef = 
 			ctx.add_mult(balance.bonus_way_under_budget, "way_under_budget")
 		elif ctx.part_count <= job.par_parts:
 			ctx.add_mult(balance.bonus_under_budget, "under_budget")
+	# Lean code (Embedded): the sketch at or under the job's token par. Longer code
+	# never earns more (like padding parts).
+	if job.par_tokens > 0 and ctx.code_tokens >= 0 and ctx.code_tokens <= job.par_tokens:
+		ctx.add_mult(balance.bonus_lean_code, "lean_code")
 	if ctx.accuracy >= balance.precise_threshold:
 		ctx.add_mult(balance.bonus_precise, "precise")
 	if ctx.test_number == 1:
@@ -87,3 +92,12 @@ static func _run_hook(ctx: ScoreContext, gadgets: Array, hook: StringName, args:
 		for t in times:
 			gadget.callv(hook, args)
 	ctx.current_source = ""
+
+
+## Tokens in every microcontroller's sketch on the canvas (-1 if there is none).
+static func code_tokens(schematic: Schematic) -> int:
+	var total := -1
+	for part: PlacedPart in schematic.parts:
+		if part.def != null and part.def.sim_type == "mcu":
+			total = maxi(total, 0) + CCompiler.compile(part.code).size
+	return total

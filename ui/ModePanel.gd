@@ -1,15 +1,16 @@
 class_name ModePanel
 extends Control
-## Mode select over the canvas at the start of a run: Logic, Analog once a Logic run
-## has been won, Timing once an Analog run has been won (Progress). Presentation only.
+## Mode select over the canvas at the start of a run: Digital, Analog once a Digital run
+## has been won, Hybrid once an Analog run has (Progress). Presentation only.
 
 signal mode_chosen(mode: String)
 
 const CARD_SIZE := Vector2(150, 230)
 const INFO := {
-	"logic": ["LOGIC", "Truth tables and logic gates. Make the outputs match the spec.", ["and", "xor"]],
-	"analog": ["ANALOG", "Batteries, resistors and LEDs. Hit the volts and milliamps.", ["resistor", "led"]],
-	"timing": ["TIMING", "Capacitors and the 555 timer. Make the lights blink on the beat.", ["capacitor", "timer555"]],
+	"digital": ["DIGITAL", "Logic gates for truth tables; the 555, flip-flops and counters for clocked jobs.", ["and", "timer555"]],
+	"analog": ["ANALOG", "Resistors, transistors, op-amps, coils and transformers. Hit the volts, the milliamps and the supply.", ["resistor", "transformer"]],
+	"hybrid": ["HYBRID", "Gates meet analog: logic that lights LEDs, switches loads through transistors and reads sensors with comparators.", ["xor", "npn"]],
+	"embedded": ["EMBEDDED", "Program a microcontroller in C, then wire it up: blink patterns, switches, sensors, traffic lights and loads.", ["mcu", "resistor"]],
 }
 
 var _col: VBoxContainer
@@ -123,7 +124,11 @@ func _card(mode: String) -> Control:
 	start.text = "START" if unlocked else "LOCKED"
 	start.disabled = not unlocked
 	if unlocked:
-		if mode == "logic":
+		if mode == "hybrid":
+			CgiTheme.apply_candy(start, Color("d08aff"), Color("5a1a9a"))
+		elif mode == "embedded":
+			CgiTheme.apply_candy(start, Color("ffc05a"), Color("8a4a0a"))
+		elif mode == "digital":
 			CgiTheme.apply_candy(start, Color("5ee87a"), Color("117a2c"))
 		else:
 			CgiTheme.apply_candy(start, Color("6ad8ff"), Color("0c4a9a"))

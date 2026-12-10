@@ -17,6 +17,9 @@ var short_nets: Array[int] = []
 var checks: Array[Dictionary] = []
 ## Analog specs: the solve (node voltages, part currents) for the Probe and effects.
 var analog: AnalogSolver.Result
+## Analog specs solved in several states (signal levels, hybrid input rows): the solve
+## of each, in order (`analog` is the last).
+var analog_states: Array[AnalogSolver.Result] = []
 ## Analog: part ids of LEDs / diodes that burnt out.
 var burnt: Array[int] = []
 ## Waveform specs: the time-step run (its last step is also in `analog`).

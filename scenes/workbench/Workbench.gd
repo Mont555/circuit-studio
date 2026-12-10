@@ -6,7 +6,7 @@ extends Node2D
 
 ## Scorer bonus sources -> tally names.
 const BONUS_NAMES := {
-	"way_under_budget": "Way under budget", "under_budget": "Under budget",
+	"way_under_budget": "Way under budget", "under_budget": "Under budget", "lean_code": "Lean code",
 	"precise": "Precise", "first_try": "First try", "tidy": "Tidy",
 }
 ## Panel sizes. The layout follows the window (stretch aspect "expand"): the
@@ -22,7 +22,6 @@ const ZOOM_LEVELS: Array[float] = [1.0, 2.0, 3.0]
 ## Fixed height of the slot-machine log in the job panel.
 const TALLY_H := 150.0
 ## How long the LED / short effects keep showing after a test.
-const LED_POP_DELAY := 0.35
 const CLEAR_COLOR := Color("05080f")
 
 var balance: BalanceDef
@@ -62,6 +61,8 @@ var _info_label: RichTextLabel
 var _pips: TestPips
 var _result: ResultPanel
 var _board: BoardPanel
+## The microcontroller code editor (docked over the canvas's right side).
+var _code_panel: CodePanel
 var _shop: ShopPanel
 var _rack: GadgetRack
 ## Screen-space area left free for the canvas (inside the UI panels); set by _layout.
@@ -69,6 +70,7 @@ var _canvas_area := Rect2(TOOLBAR_W, TOP_H + RACK_H, 640.0 - RIGHT_W - TOOLBAR_W
 var _top_panel: Panel
 var _left_panel: Panel
 var _drawer_panel: Panel
+var _drawer_scroll: ScrollContainer
 var _right_panel: Panel
 var _right_col: VBoxContainer
 ## The job card and its scroller: sized to the card (see _fit_card), so TEST sits
@@ -79,6 +81,11 @@ var _card: VBoxContainer
 var _modes_button: Button
 var _quit_armed := false
 var _gnd_button: Button
+## The last part picked from the drawer: STAMP goes back to it after GND or +5V.
+var _last_drawer_part: PartDef = PartLibrary.get_def("and")
+## +5V: a free logic 1 (the rail_5v label) for Digital's truth tables, e.g. a display
+## segment that is always lit.
+var _rail_button: Button
 ## Spare-height filler above the status line (used outside a job, see _fit_card).
 var _spacer: Control
 ## The tally's height in the last job; kept on the board, shop and menus so the
@@ -108,6 +115,7 @@ func _ready() -> void:
 	session = run.session
 	editor = session.editor
 	editor.changed.connect(_on_editor_changed)
+	editor.code_requested.connect(_open_code)
 
 	canvas = SchematicCanvas.new()
 	canvas.editor = editor
@@ -166,11 +174,13 @@ func _start_run(mode: String) -> void:
 	_result.close()
 	_modes_button.visible = true
 	_money_label.visible = true
-	var intro := "Logic workshop: wire gates to match the truth tables."
+	var intro := "Digital workshop: wire gates to match the truth tables. Timed jobs come with a 555 chip: wire it up and set its beat with resistors and a capacitor. Sequence jobs tick a CLK: flip-flops and counters (in the shop) remember between ticks."
 	if mode == "analog":
-		intro = "Analog workshop: wire the battery through resistors, transistors, op-amps, Zeners and pots to hit the readings."
-	elif mode == "timing":
-		intro = "Timing workshop: capacitors and 555 timers. Make the lights blink and wait on cue; the scope shows the beat."
+		intro = "Analog workshop: resistors, transistors, op-amps, Zeners and pots to hit the readings; capacitors, coils and transformers for delays, relays and power supplies (the scope shows the waves)."
+	elif mode == "hybrid":
+		intro = "Hybrid workshop: gates decide, analog parts do the work. Give LEDs a resistor (a gate gives 25 mA at most), switch big loads with a transistor, and turn faint sensors into logic with a comparator. The spec steps through every switch setting."
+	elif mode == "embedded":
+		intro = "Embedded workshop: every job comes with a microcontroller. Click it, then click it again to write its C code; wire its pins (0-5) to the client's parts. A pin gives 20 mA at most: LEDs need a resistor, loads a transistor. Short code earns a bonus, free flash pays."
 	_tally.show_message("%s Clear the tier %d boss to win the run." % [intro, balance.win_tier])
 	canvas.set_blueprint(false)
 	_set_money(session.money, false)
@@ -181,13 +191,21 @@ func _start_run(mode: String) -> void:
 func _enter_phase() -> void:
 	_difficulty.visible = false
 	_mode_panel.close()
+	_code_panel.close()  # saves the sketch
 	_board.close()
 	_shop.close()
-	var analog := run.mode != "logic"
+	# The Probe and GND work on anything electrical: Analog, Hybrid, and Digital's timed jobs.
+	var analog := run.mode in ["analog", "hybrid", "embedded"] or (run.phase == RunState.Phase.JOB and session.job != null \
+		and session.job.spec_type == "waveform")
 	_probe_button.disabled = not analog
-	_probe_button.tooltip_text = "Probe (P): hover a wire for volts, a part for current" if analog else "Probe: Analog and Timing modes only"
+	_probe_button.tooltip_text = "Probe (P): hover a wire for volts, a part for current" if analog else "Probe: Analog and timed jobs only"
 	_gnd_button.disabled = not analog
-	if not analog and tool == tools[&"stamp"] and (tools[&"stamp"] as StampTool).def != null and (tools[&"stamp"] as StampTool).def.is_label():
+	# +5V: Digital's truth tables (timed jobs run off their battery instead).
+	var logic := run.mode == "digital" and not analog
+	_rail_button.disabled = not logic
+	_rail_button.tooltip_text = "+5V (H): stamp a logic 1, e.g. for a segment that is always lit" if logic else "+5V: Digital truth tables only"
+	var stamped: PartDef = (tools[&"stamp"] as StampTool).def if tool == tools[&"stamp"] else null
+	if stamped != null and stamped.is_label() and ((stamped.id == "rail_5v" and not logic) or (stamped.id != "rail_5v" and not analog)):
 		set_tool(&"pointer")
 	if not analog and tool == tools[&"probe"]:
 		set_tool(&"pointer")
@@ -233,7 +251,15 @@ func _open_job() -> void:
 	_transient = null
 	_scope.visible = job.spec_type == "waveform"
 	_scope.set_checks(job.spec.get("checks", []) if _scope.visible else [], [], float(job.spec.get("supply", 0.0)))
-	var size := 9 if job.spec_type != "truth_table" else (10 if (job.spec.get("rows", []) as Array).size() > 4 else 12)
+	var size := 9 if not (job.spec_type in ["truth_table", "sequence"]) else (10 if (job.spec.get("rows", []) as Array).size() > 4 else 12)
+	if job.spec_type == "sequence":
+		size = 9  # a tick column and a note on top: keep 8 ticks on the card
+	if job.spec.has("display"):
+		size = 9  # a column per segment: the table has to fit the card
+	_display_row = 0
+	_display_t = 0.0
+	_display_live = null
+	canvas.set_display(0)
 	for key: String in ["normal_font_size", "bold_font_size"]:
 		_spec_label.add_theme_font_size_override(key, size)
 	_spec_label.add_theme_constant_override("table_v_separation", 0)
@@ -257,6 +283,10 @@ func _refresh_info() -> void:
 	var info := "TARGET [color=#ffd84a]%d[/color]    PAY [color=#ffd84a]$%d[/color]" % [session.target(), job.get_payout(balance)]
 	if job.modifier == "penny_pincher":
 		info += "\n[color=#ff5a5a][b]PENNY PINCHER[/b]: max %d parts[/color]" % session.part_limit()
+		if session.token_limit() > 0:
+			info += "\n[color=#ff5a5a]and max %d code tokens[/color]" % session.token_limit()
+	if job.par_tokens > 0:
+		info += "\nCODE PAR [color=#ffd84a]%d tokens[/color]\nFLASH [color=#ffd84a]%d B[/color]" % [job.par_tokens, session.flash_capacity()]
 	if not job.banned_parts.is_empty():
 		info += "\n[color=#ffb040]No %s on this job[/color]" % ", ".join(Array(job.banned_parts).map(func(id: String) -> String: return PartLibrary.get_def(id).get_short_name()))
 
@@ -271,7 +301,13 @@ func _show_run_over() -> void:
 		if not unlocked.is_empty():
 			subtitle += "\n%s MODE UNLOCKED!" % unlocked[0].to_upper()
 	if not won:
-		subtitle = "A boss job failed. The workshop closes." if run.lose_reason == "boss" else "No job on the board is affordable."
+		match run.lose_reason:
+			"boss":
+				subtitle = "A boss job failed. The workshop closes."
+			"burnt":
+				subtitle = "A part burnt out and your inventory has no spare to replace it. The workshop closes."
+			_:
+				subtitle = "No job on the board is affordable, parts included."
 	var gadget_names: Array[String] = []
 	for g: Gadget in run.gadgets:
 		gadget_names.append(g.def.display_name)
@@ -285,7 +321,8 @@ func _show_run_over() -> void:
 
 
 func _on_accept(index: int) -> void:
-	if not run.accept(index):
+	# Buys any parts the job lacks first (RunState.take_job).
+	if not run.take_job(index):
 		return
 	CgiSfx.play(self, "register")
 	_enter_phase()
@@ -317,6 +354,11 @@ func _on_buy_consumable(index: int) -> void:
 func _on_buy_part(index: int) -> void:
 	if run.buy_part(index):
 		CgiSfx.play(self, "register")
+		if run.is_over():
+			# Bought from the board with too little left for any job and its parts.
+			_shop.close()
+			_enter_phase()
+			return
 		_shop_changed()
 		_refresh_drawer()
 
@@ -373,8 +415,10 @@ func _refresh_rack() -> void:
 		usable, not run.is_over())
 
 
-## Drawer = the run's hand of part cards (the ones the job allows), each with the
-## copies still left to place; ground/rail labels are always free.
+## Drawer = every part of the run's mode (the ones the job allows), each with the
+## copies in hand still left to place; parts not in hand show greyed at x0 (user
+## decision: all of a mode's parts always show; missing ones are bought in the
+## shop). Ground/rail labels are always free.
 func _refresh_drawer() -> void:
 	var offered := RunState.drawer_parts(run.mode)
 	var in_job := run.phase == RunState.Phase.JOB and session.job != null
@@ -383,11 +427,7 @@ func _refresh_drawer() -> void:
 		var b := _drawer_buttons[def] as Button
 		var held := run.deck.hand_count(def.id)
 		var left := session.available(def) if in_job else held
-		# Every part type in the deck is listed (greyed at x0 when none is in hand),
-		# so owned parts never seem to vanish.
-		b.visible = (offered.has(def) and (def.is_label() or owned.has(def.id) or held > 0
-				or (in_job and session.placed_of(def.id) > 0))
-				and (not in_job or session.job.allows_part(def)))
+		b.visible = offered.has(def) and (not in_job or session.job.allows_part(def))
 		b.modulate = Color(1, 1, 1, 0.4) if left == 0 else Color.WHITE
 		# Lab Coupon parts: gold caption and the bonus in the tooltip.
 		var bonus := int(run.part_bonus.get(def.id, 0))
@@ -401,8 +441,10 @@ func _refresh_drawer() -> void:
 		var tip := def.display_name
 		if not def.is_label():
 			tip += "\n%d in hand, %d left to place" % [held, maxi(left, 0)]
-			if held == 0:
+			if held == 0 and owned.has(def.id):
 				tip += "\nIn your inventory but not in hand: swap a part to draw one"
+			elif not owned.has(def.id):
+				tip += "\nNot in your inventory: buy it in the shop (BUY PARTS on the job board)"
 			if in_job:
 				tip += "\nRight-click: swap this part for a new draw (%d swap(s) left)" % session.discards_left
 		if bonus > 0:
@@ -445,12 +487,15 @@ func set_tool(tool_name: StringName) -> void:
 	for def: PartDef in _drawer_buttons:
 		(_drawer_buttons[def] as Button).button_pressed = def == stamped
 	_gnd_button.button_pressed = stamped != null and stamped.id == "ground"
-	if _gnd_button.button_pressed:
+	_rail_button.button_pressed = stamped != null and stamped.id == "rail_5v"
+	if _gnd_button.button_pressed or _rail_button.button_pressed:
 		(_tool_buttons[&"stamp"] as Button).button_pressed = false
 	canvas.refresh()
 
 
 func _pick_part(def: PartDef) -> void:
+	if not def.is_label():
+		_last_drawer_part = def
 	(tools[&"stamp"] as StampTool).set_part(def)
 	set_tool(&"stamp")
 
@@ -531,7 +576,7 @@ func _on_key(e: InputEventKey) -> void:
 			KEY_V:
 				set_tool(&"pointer")
 			KEY_S:
-				set_tool(&"stamp")
+				_stamp_drawer_part()
 			KEY_W:
 				set_tool(&"wire")
 			KEY_X:
@@ -542,6 +587,9 @@ func _on_key(e: InputEventKey) -> void:
 			KEY_G:
 				if not _gnd_button.disabled:
 					_pick_part(PartLibrary.get_def("ground"))
+			KEY_H:
+				if not _rail_button.disabled:
+					_pick_part(PartLibrary.get_def("rail_5v"))
 			_:
 				handled = tool.key(e.keycode)
 	if handled:
@@ -594,10 +642,20 @@ func _on_editor_changed() -> void:
 	var loose := editor.loose_pins()
 	var fixed_loose: int = (loose["fixed"] as Array).size()
 	var placed_loose: int = (loose["placed"] as Array).size()
+	# Job outputs (LEDs, LOAD) with a pin still unwired: the spec shows their target,
+	# not a reading, until the circuit reaches them.
+	_unwired_outputs.clear()
+	for lp: Dictionary in loose["fixed"]:
+		var lpart := editor.schematic.get_part(int(lp["part_id"]))
+		if lpart != null and lpart.label != "" and not _unwired_outputs.has(lpart.label):
+			_unwired_outputs.append(lpart.label)
 	_test_button.disabled = not session.can_test()
 	var lines: Array[String] = []
 	if session.over_hand():
 		lines.append("[pulse freq=1.5 color=#ffffff40 ease=-2.0][color=#ff6a5a]! More parts placed than you have in hand[/color][/pulse]")
+	var code_problem := session.code_problem() if session.job != null else ""
+	if code_problem != "":
+		lines.append("[pulse freq=1.5 color=#ffffff40 ease=-2.0][color=#ff6a5a]! %s[/color][/pulse]" % code_problem)
 	if session.over_part_limit():
 		lines.append("[pulse freq=1.5 color=#ffffff40 ease=-2.0][color=#ff6a5a]! Penny Pincher: %d parts max[/color][/pulse]" % session.part_limit())
 	if fixed_loose > 0:
@@ -607,15 +665,18 @@ func _on_editor_changed() -> void:
 	if session.rewire_armed:
 		lines.append("[color=#ffb34a]REWIRE: free test[/color]")
 	var in_job := session.job != null and run.phase == RunState.Phase.JOB and editor.netlist != null
-	if in_job and session.job.spec_type != "truth_table" and editor.schematic.parts.any(func(pp: PlacedPart) -> bool: return pp.def.values.size() > 1):
+	if in_job and not (session.job.spec_type in ["truth_table", "sequence"]) and editor.schematic.parts.any(func(pp: PlacedPart) -> bool: return pp.def.values.size() > 1):
 		lines.append("[color=#9ab8e0]Values: click [b]>[/b]  right-click [b]<[/b][/color]")
 	_status_label.text = "\n".join(lines)
 	if in_job:
 		var live := SpecChecker.check_job(session.job, editor.netlist)
-		_spec_label.text = _format_spec(session.job, live)
-		if session.job.spec_type != "truth_table":
+		_spec_label.text = _format_spec(session.job, live, -1, _unwired_outputs)
+		_display_live = live if session.job.spec.has("display") or session.job.spec.has("logic") else null
+		if not (session.job.spec_type in ["truth_table", "sequence"]):
 			canvas.burnt_ids.clear()
 			canvas.analog = live.analog
+		# After the canvas takes the solve: a hybrid job shows its current row's.
+		_show_display_row()
 		if session.job.spec_type == "waveform":
 			_transient = live.transient
 			_play_step = -1
@@ -629,11 +690,13 @@ func _on_editor_changed() -> void:
 
 
 func _on_test_pressed() -> void:
+	_code_panel.close()  # TEST runs the code as typed
 	_testing = true
 	var ctx := session.test()
 	_testing = false
 	if ctx == null:
 		return
+	run.after_test()
 	# Payout money is held back until the result screen rings it up.
 	_unrevealed = JobEconomy.total(session.last_payout) if session.is_over() else 0
 	_on_editor_changed()
@@ -658,17 +721,25 @@ func _analog_effects(res: SpecResult) -> void:
 	canvas.analog = res.analog
 	if res.short:
 		for part: PlacedPart in editor.schematic.parts:
-			if part.def.sim_type == "battery":
+			if AnalogSolver.SUPPLIES.has(part.def.sim_type):
 				canvas.burst(part.pos + Vector2i(0, 2), "short")
 		CgiSfx.play(self, "zap")
 	if not res.burnt.is_empty():
-		get_tree().create_timer(LED_POP_DELAY).timeout.connect(func() -> void:
-			for id: int in res.burnt:
-				var part := editor.schematic.get_part(id)
-				if part != null:
-					canvas.burnt_ids[id] = true
-					canvas.burst(part.get_bounds().get_center(), "pop")
-			CgiSfx.play(self, "pop")
+		# Each burnt part heats, blows and chars (SchematicCanvas.burn_part). Placed
+		# parts are already destroyed (JobSession) and crumble away; fixed job parts
+		# stay, greyed once the burn has played.
+		for d: Dictionary in session.last_destroyed:
+			canvas.burn_part(d["part"], true)
+		var fixed_burnt: Array[int] = []
+		for id: int in res.burnt:
+			var part := editor.schematic.get_part(id)
+			if part != null:
+				fixed_burnt.append(id)
+				canvas.burn_part(part, false)
+		get_tree().create_timer(PartView.BURN_POP).timeout.connect(func() -> void: CgiSfx.play(self, "pop"))
+		get_tree().create_timer(PartView.BURN_CHAR).timeout.connect(func() -> void:
+			for id: int in fixed_burnt:
+				canvas.burnt_ids[id] = true
 			canvas.refresh())
 	canvas.refresh()
 
@@ -688,6 +759,14 @@ func _on_tally_event(index: int) -> void:
 
 func _on_tally_finished() -> void:
 	_refresh_rack()
+	if run.phase == RunState.Phase.LOST:
+		_enter_phase()  # a burnt part with no spare: the run is over
+		return
+	if not session.last_destroyed.is_empty() and not session.is_over():
+		var names: Array[String] = []
+		for d: Dictionary in session.last_destroyed:
+			names.append(PartLibrary.get_def(str(d["id"])).get_short_name())
+		_tally.show_message("Burnt out and destroyed: %s. A spare is in your hand: place it to test again." % ", ".join(names))
 	var job := session.job
 	if session.state == JobSession.State.COMPLETE:
 		var wins := job.is_boss and run.tier >= balance.win_tier
@@ -772,7 +851,10 @@ func _build_ui() -> void:
 			[&"wire", "WIRE", "Wire (W)"], [&"cutter", "CUT", "Cutters (X)"]]:
 		var b := _tool_button(box, spec[1], spec[2])
 		b.toggle_mode = true
-		b.pressed.connect(set_tool.bind(spec[0]))
+		if spec[0] == &"stamp":
+			b.pressed.connect(_stamp_drawer_part)
+		else:
+			b.pressed.connect(set_tool.bind(spec[0]))
 		_tool_buttons[spec[0]] = b
 	var probe := _tool_button(box, "PROBE", "Probe (P)")
 	probe.toggle_mode = true
@@ -784,6 +866,9 @@ func _build_ui() -> void:
 	_gnd_button = _tool_button(box, "GND", "Ground (G): stamp a ground symbol, the same as wiring to battery −")
 	_gnd_button.toggle_mode = true
 	_gnd_button.pressed.connect(_pick_part.bind(PartLibrary.get_def("ground")))
+	_rail_button = _tool_button(box, "+5V", "+5V (H): stamp a logic 1")
+	_rail_button.toggle_mode = true
+	_rail_button.pressed.connect(_pick_part.bind(PartLibrary.get_def("rail_5v")))
 	_undo_button = _tool_button(box, "UNDO", "Undo (Ctrl+Z)")
 	_undo_button.pressed.connect(func() -> void: editor.undo())
 	_redo_button = _tool_button(box, "REDO", "Redo (Ctrl+Y)")
@@ -798,16 +883,23 @@ func _build_ui() -> void:
 	# Bottom parts drawer: a rendered model of each part with its price.
 	var drawer := _panel(root, Rect2())
 	_drawer_panel = drawer
+	# The row scrolls sideways when the window is too narrow for every part (the
+	# mouse wheel scrolls it).
+	_drawer_scroll = ScrollContainer.new()
+	_drawer_scroll.position = Vector2(6, 5)
+	_drawer_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_drawer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	drawer.add_child(_drawer_scroll)
 	var row := HBoxContainer.new()
-	row.position = Vector2(6, 5)
 	row.add_theme_constant_override("separation", 4)
-	drawer.add_child(row)
+	_drawer_scroll.add_child(row)
 	# Every mode's parts get a button; _refresh_drawer shows the run's mode and job.
 	var defs: Array[PartDef] = []
 	for m: String in RunState.MODES:
 		for d: PartDef in RunState.drawer_parts(m):
 			if not defs.has(d):
 				defs.append(d)
+	defs.sort_custom(RunState.drawer_before)
 	for def: PartDef in defs:
 		if def.is_label():
 			continue  # ground: the GND tool button
@@ -947,7 +1039,10 @@ func _build_ui() -> void:
 	root.add_child(_mode_panel)
 	_mode_panel.mode_chosen.connect(_start_run)
 
-	_overlays.assign([_board, _shop, _result, _mode_panel])
+	_code_panel = CodePanel.new()
+	root.add_child(_code_panel)
+	_code_panel.closed.connect(_on_code_closed)
+	_overlays.assign([_code_panel, _board, _shop, _result, _mode_panel])
 	_layout()
 	get_viewport().size_changed.connect(_on_window_resized)
 
@@ -1091,31 +1186,49 @@ const SPEC_BAD := "#ff6a5a"
 const SPEC_SIG := "#c890ff"
 ## Every other row gets this background, so a row is easy to follow across.
 const SPEC_STRIPE := "#ffffff12"
+## The truth table row a display job's canvas display is showing.
+const SPEC_SHOWN := "#ffd84a38"
 
 
 ## Truth table: the pin names, then one striped row per input combination. Each
 ## wanted output is coloured by what the circuit gives right now: green = matches,
 ## red = wrong (so it gives the other value), gold = not driven / not wired yet.
-static func _format_spec(job: JobDef, live: SpecResult = null) -> String:
+## Display jobs: `shown_row` (the row on the canvas display) is highlighted, and a
+## 7-segment job adds the digit each row should show.
+static func _format_spec(job: JobDef, live: SpecResult = null, shown_row: int = -1, unwired: Array[String] = []) -> String:
+	if job.spec.has("logic"):
+		return _format_hybrid_spec(job, live, shown_row, unwired)
 	if job.spec_type == "analog":
 		return _format_analog_spec(job, live)
 	if job.spec_type == "waveform":
 		return _format_wave_spec(job, live)
-	if job.spec_type != "truth_table":
+	if job.spec_type != "truth_table" and job.spec_type != "sequence":
 		return "Spec: %s" % job.spec_type
 	var ins: Array = job.spec.get("inputs", [])
 	var outs: Array = job.spec.get("outputs", [])
 	var rows: Array = job.spec.get("rows", [])
 	var show_live := live != null and live.rows.size() == rows.size()
 	var cells: Array[String] = []
+	# Sequence jobs: one row per clock tick, numbered.
+	var seq := job.spec_type == "sequence"
+	if seq:
+		cells.append(_cell("[font_size=7][color=%s]TICK[/color][/font_size]" % SPEC_DIM))
 	for name: Variant in ins:
 		cells.append(_cell("[b]%s[/b]" % str(name)))
 	cells.append(_cell("[color=%s]|[/color]" % SPEC_DIM))
 	for name: Variant in outs:
 		cells.append(_cell("[b][color=%s]%s[/color][/b]" % [SPEC_GOLD, str(name)]))
+	var show: Array = (job.spec.get("display", {}) as Dictionary).get("show", [])
+	var show_col := show.size() == rows.size()
+	if show_col:
+		cells.append(_cell("[font_size=7][color=%s]SHOW[/color][/font_size]" % SPEC_GOLD))
 	for r in rows.size():
 		var row: Array = rows[r]
 		var bg := SPEC_STRIPE if r % 2 == 0 else ""
+		if r == shown_row:
+			bg = SPEC_SHOWN
+		if seq:
+			cells.append(_cell("[color=%s]%d[/color]" % [SPEC_DIM, r + 1], bg))
 		for v: Variant in row.slice(0, ins.size()):
 			cells.append(_cell(str(v), bg))
 		cells.append(_cell("[color=%s]|[/color]" % SPEC_DIM, bg))
@@ -1129,7 +1242,78 @@ static func _format_spec(job: JobDef, live: SpecResult = null) -> String:
 				if got != DigitalSolver.X:
 					col = SPEC_GOOD if got == int(want[k]) and not broken else SPEC_BAD
 			cells.append(_cell("[b][color=%s]%s[/color][/b]" % [col, str(want[k])], bg))
-	return "[center][table=%d]%s[/table][/center]" % [ins.size() + 1 + outs.size(), "".join(cells)]
+		if show_col:
+			cells.append(_cell("[b][color=%s]%s[/color][/b]" % [SPEC_NOW, str(show[r])], bg))
+	var columns := ins.size() + 1 + outs.size() + (1 if show_col else 0) + (1 if seq else 0)
+	var table := "[center][table=%d]%s[/table][/center]" % [columns, "".join(cells)]
+	if seq:
+		# SpecChecker._check_sequence: outputs are read, then CLK ticks.
+		table = "[center][font_size=7][color=#9ab8e0]%s ticks after each row, from 0[/color][/font_size][/center]\n" % [
+			str(job.spec.get("clock", "CLK"))] + table.replace("padding=3,1,3,1", "padding=3,0,3,0")
+	if job.spec.has("display"):
+		# A column per display pin: tight cells, so the table fits the card.
+		table = table.replace("padding=3,1,3,1", "padding=1,1,1,1")
+	return table
+
+
+## Hybrid spec: the battery and each output's window on top, then a truth table of
+## the switch settings: inputs (bits; SIG in volts), then per output ON or – (off).
+## Live, each output cell shows what the circuit gives in that row (mA, or mW for a
+## LOAD), green in spec, red out; the row on the canvas is marked. An output in
+## `unwired` (a pin not wired yet) keeps showing its target.
+static func _format_hybrid_spec(job: JobDef, live: SpecResult, shown_row: int, unwired: Array[String] = []) -> String:
+	var spec := job.spec
+	var logic: Dictionary = spec["logic"]
+	var ins: Array = logic.get("inputs", [])
+	var analog_ins: Array = logic.get("analog", [])
+	var rows: Array = logic.get("rows", [])
+	var outs := BoardPanel.hybrid_outputs(spec)
+	var checks: Array = spec.get("checks", [])
+	var text := "[center]BATTERY [b][color=%s]%s[/color][/b]" % [SPEC_GOLD, Units.supply(float(spec.get("supply", 0.0)))]
+	for o: Dictionary in outs:
+		var on: Dictionary = o["on"]
+		if not on.is_empty():
+			text += "\n[b][color=%s]%s[/color][/b] ON = %s" % [SPEC_GOLD, o["name"], _nobreak(BoardPanel.want_text(on))]
+	text += "[/center]"
+	var cells: Array[String] = []
+	for name: Variant in ins:
+		cells.append(_cell("[b]%s[/b]" % str(name)))
+	cells.append(_cell("[color=%s]|[/color]" % SPEC_DIM))
+	for o: Dictionary in outs:
+		cells.append(_cell("[b][color=%s]%s[/color][/b]" % [SPEC_GOLD, o["name"]]))
+	var show_live := live != null and live.checks.size() == checks.size()
+	for r in rows.size():
+		var bg := SPEC_STRIPE if r % 2 == 0 else ""
+		if r == shown_row:
+			bg = SPEC_SHOWN
+		var row: Array = rows[r]
+		for k in ins.size():
+			var v := float(row[k])
+			var txt := ("[color=%s]%s[/color]" % [SPEC_SIG, Units.num(v)]) if analog_ins.has(ins[k]) else ("1" if v > 0.0 else "0")
+			cells.append(_cell(txt, bg))
+		cells.append(_cell("[color=%s]|[/color]" % SPEC_DIM, bg))
+		for o: Dictionary in outs:
+			var idx: int = (o["checks"] as Dictionary).get(r, -1)
+			if idx < 0:
+				cells.append(_cell("", bg))
+				continue
+			var c: Dictionary = checks[idx]
+			var off: bool = c.get("off", false)
+			var txt := "–" if off else "ON"
+			var col := SPEC_GOLD
+			# Nothing wired to this output yet: show what it wants, not a reading.
+			if show_live and not unwired.has(str(o["name"])):
+				var lc: Dictionary = live.checks[idx]
+				var v := float(lc["value"])
+				txt = Units.num(v * 1000.0, 1 if c["kind"] == "led" else 0)
+				if live.short:
+					txt = "SHORT"
+				elif not live.burnt.is_empty() and not off and v > float(c["max"]):
+					txt = "BURNS"
+				col = SPEC_GOOD if lc["ok"] and not live.short else SPEC_BAD
+			cells.append(_cell("[b][color=%s]%s[/color][/b]" % [col, txt], bg))
+	var columns := ins.size() + 1 + outs.size()
+	return text + "\n[center][table=%d]%s[/table][/center]" % [columns, "".join(cells)]
 
 
 ## Analog spec: the battery (and signal) on top, then one striped row per reading:
@@ -1201,13 +1385,26 @@ static func _format_wave_spec(job: JobDef, live: SpecResult) -> String:
 		cells.append(_cell("[b][color=%s]%s[/color][/b]" % [SPEC_GOLD, BoardPanel.check_name(c)], bg))
 		cells.append(_cell(_nobreak(BoardPanel.want_text(c)), bg))
 		cells.append(_cell(_nobreak(now), bg))
-	var text := "[center]BATTERY [b][color=%s]%s[/color][/b][/center]" % [SPEC_GOLD, Units.supply(float(job.spec.get("supply", 0.0)))]
+	var text := "[center]%s [b][color=%s]%s[/color][/b][/center]" % [BoardPanel.supply_name(job.spec), SPEC_GOLD, BoardPanel.supply_value(job.spec)]
+	# A pulsed signal (coil jobs): its level and when it is on.
+	var sig: Dictionary = job.spec.get("signal", {})
+	var pulse: Array = sig.get("pulse", [])
+	if pulse.size() >= 2:
+		text += "\n[center]%s [b][color=%s]%s V[/color][/b]  %s[/center]" % [sig.get("label", "SIG"), SPEC_SIG,
+			Units.num(float((sig.get("levels", [0.0, 0.0]) as Array)[1])),
+			_nobreak("ON %s-%s s" % [Units.num(float(pulse[0]), 2), Units.num(float(pulse[1]), 2)])]
 	return text + "\n[center][table=3]%s[/table][/center]" % "".join(cells)
 
 
 ## Timing jobs: plays the latest time-step run on the canvas in real time, looping,
 ## so LEDs blink and the Probe reads the moment shown.
 func _process(delta: float) -> void:
+	if _display_live != null and _in_job():
+		_display_t += delta
+		if _display_t >= DISPLAY_ROW_SECONDS:
+			_display_t = 0.0
+			_display_row = (_display_row + 1) % maxi(_row_count(), 1)
+			_show_display_row()
 	if _transient == null or _transient.steps == 0 or not _in_job():
 		return
 	_play_t += delta
@@ -1216,6 +1413,45 @@ func _process(delta: float) -> void:
 		_play_step = step
 		canvas.show_frame(_transient.frame(step))
 	_scope.set_playhead(_transient.time_of(step))
+
+
+## Display jobs: the canvas display shows what the circuit gives for one truth table
+## row at a time, stepping through the rows; the spec table marks that row.
+const DISPLAY_ROW_SECONDS := 1.2
+var _display_live: SpecResult
+## Labels of job parts with a pin not yet wired (see _on_editor_changed).
+var _unwired_outputs: Array[String] = []
+var _display_row := 0
+var _display_t := 0.0
+
+
+## Rows the playback steps through: truth table rows, or hybrid input rows.
+func _row_count() -> int:
+	if _display_live == null:
+		return 0
+	if session.job != null and session.job.spec.has("logic"):
+		return _display_live.analog_states.size()
+	return _display_live.rows.size()
+
+
+func _show_display_row() -> void:
+	if _display_live == null or session.job == null:
+		return
+	if session.job.spec.has("logic"):
+		# Hybrid: the canvas lights what the circuit does with this row's switches.
+		if _display_row < _display_live.analog_states.size():
+			canvas.analog = _display_live.analog_states[_display_row]
+			canvas.refresh()
+		_spec_label.text = _format_spec(session.job, _display_live, _display_row, _unwired_outputs)
+		return
+	var mask := 0
+	if _display_row < _display_live.rows.size():
+		var actual: Array = (_display_live.rows[_display_row] as Dictionary)["actual"]
+		for i in actual.size():
+			if int(actual[i]) == DigitalSolver.HIGH:
+				mask |= 1 << i
+	canvas.set_display(mask)
+	_spec_label.text = _format_spec(session.job, _display_live, _display_row, _unwired_outputs)
 
 
 ## A padded table cell, optionally on a background colour.
@@ -1248,7 +1484,7 @@ func _build_tally(ctx: ScoreContext) -> Dictionary:
 		rows.append({"text": "%s  >  %s" % [_fmt_ints((row["inputs"] as Dictionary).values(), "  "), _fmt_ints(row["actual"], "  ")], "ok": row["ok"]})
 	for c: Dictionary in res.checks:
 		var txt := ""
-		if c["kind"] == "blink" or c["kind"] == "delay" or c["kind"] == "order":
+		if c["kind"] in ["blink", "delay", "order", "dc", "state"]:
 			txt = ScopeView._reading(c, c)
 		else:
 			txt = Units.reading(str(c["kind"]), float(c["value"]))
@@ -1335,6 +1571,7 @@ func _layout() -> void:
 	_rack.size = Vector2(vs.x - RIGHT_W - TOOLBAR_W, RACK_H)
 	_drawer_panel.position = Vector2(0, vs.y - DRAWER_H)
 	_drawer_panel.size = Vector2(vs.x - RIGHT_W, DRAWER_H)
+	_drawer_scroll.size = Vector2(_drawer_panel.size.x - 12.0, DRAWER_H - 5.0)
 	_right_panel.position = Vector2(vs.x - RIGHT_W, TOP_H)
 	_right_panel.size = Vector2(RIGHT_W, vs.y - TOP_H)
 	_right_col.custom_minimum_size = Vector2(RIGHT_W - 12.0, vs.y - TOP_H - 8.0)
@@ -1414,3 +1651,33 @@ func _disarm_quit() -> void:
 
 func _in_job() -> bool:
 	return run != null and run.phase == RunState.Phase.JOB and session.job != null and not _mode_panel.visible
+
+
+## STAMP (button or S): the last drawer part, never the GND / +5V symbol those
+## buttons left in the stamp tool.
+func _stamp_drawer_part() -> void:
+	if run != null:
+		var offered := RunState.drawer_parts(run.mode).filter(func(d: PartDef) -> bool: return not d.is_label())
+		if not offered.is_empty() and not offered.has(_last_drawer_part):
+			_last_drawer_part = offered[0]
+	_pick_part(_last_drawer_part)
+
+
+## A fresh chip opens on a starter sketch.
+const NEW_SKETCH := "void setup() {\n\t\n}\n\nvoid loop() {\n\t\n}\n"
+
+
+func _open_code(part_id: int) -> void:
+	var part := editor.schematic.get_part(part_id)
+	if part == null:
+		return
+	if _code_panel.is_open():
+		_code_panel.close()
+	_code_panel.open(part_id, part.code if part.code.strip_edges() != "" else NEW_SKETCH)
+
+
+func _on_code_closed(part_id: int, code: String) -> void:
+	var part := editor.schematic.get_part(part_id)
+	if part != null:
+		editor.set_code(part, code)
+	canvas.refresh()
